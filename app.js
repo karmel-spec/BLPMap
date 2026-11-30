@@ -2545,7 +2545,12 @@ function keytopPhotoGate(p, o) {
   if (pc) pc.onclick = close;
   const shotMsg = ov.querySelector('.pg-shot'), go = ov.querySelector('.pg-go');
   photoWarm(p, 'tech');   // the gate photo files to the Tech folder
-  wireTechPick(ov, p, o.stage, shotMsg, () => { go.disabled = false; });
+  // the photo filed IS the go-ahead (Mark 11/30 — 160095's keytops photo was
+  // picked from the Tech folder 11/25 but the gate was closed before "Mark
+  // keytops Done", so the status never saved and the card still read
+  // "choose"): once the photo is filed the save runs on its own
+  const filed = () => { go.disabled = false; if (o.onGo) go.click(); };
+  wireTechPick(ov, p, o.stage, shotMsg, filed);
   ov.querySelector('.pg-file').onchange = async ev => {
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
@@ -2558,7 +2563,7 @@ function keytopPhotoGate(p, o) {
           row: p.row, stage: o.stage, ...authFields()}, dataUrl);
       if (!j.saved) throw new Error(j.error || 'upload failed');
       shotMsg.className = 'pg-shot phmsg ok'; shotMsg.textContent = '✓ photo filed';
-      go.disabled = false;
+      filed();
     } catch (e) { shotMsg.className = 'pg-shot phmsg err'; shotMsg.textContent = '✗ ' + e.message; }
   };
   // the gate stays open until the save answers, and shows a failure here —
