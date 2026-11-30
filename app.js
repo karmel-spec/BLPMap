@@ -10714,9 +10714,12 @@ async function submitService(p, ov, asap) {
     } else {
       msg.textContent = (asap ? `✓ ASAP booking with ${j.tech}: ` : `✓ Scheduled with ${j.tech}: `)
         + `${j.date} at ${j.time} (${j.minutes} min) — on the QC & Showroom repairs calendar, invite sent to ${first}.`
-        + (j.otherAppointment ? ` Note: this piano already has a service appointment ${j.otherAppointment}.` : '');
+        + (j.otherAppointment ? ` Note: this piano already has a service appointment ${j.otherAppointment}.` : '')
+        // ⚡ ASAP (Mark 11/30): the tech's blocks that overlapped now start after it
+        + (j.moved && j.moved.length ? ` Moved on ${first}'s calendar: ${j.moved.join('; ')}.` : '')
+        + (j.notMoved && j.notMoved.length ? ` Couldn't move (move by hand): ${j.notMoved.join('; ')}.` : '');
     }
-    setTimeout(() => { ov.hidden = true; }, j.combined || j.otherAppointment ? 6000 : 3000);
+    setTimeout(() => { ov.hidden = true; }, j.combined || j.otherAppointment || (j.moved && j.moved.length) ? 8000 : 3000);
   } catch (e) {
     msg.className = 'tmmsg err'; msg.textContent = '✗ ' + e.message;
     btns.forEach(b => b.disabled = false);

@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-11-30.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-11-30.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -4802,12 +4802,62 @@ function scheduleServiceAsap_(req) {
   if (!req.dryrun) {
     master.createEvent(title, start, end, {description: desc, location: String(found.location || ''), guests: techId, sendInvites: true});
   }
+  var shifted = techCal ? asapShiftBlocks_(techCal, y, start, end, tz, !!req.dryrun) : {moved: [], notMoved: []};
   return {ok: true, scheduled: true, asap: true, dryrun: !!req.dryrun, tech: techName,
+          moved: shifted.moved, notMoved: shifted.notMoved,
           minutes: minutes,
           date: Utilities.formatDate(start, tz, 'EEE, MMM d'),
           time: Utilities.formatDate(start, tz, 'h:mm a'),
           summary: found.summary, title: title,
           otherAppointment: hit ? serviceWhen_(hit.ev, tz) + ' (' + String(hit.ev.getTitle() || '').split(' — ').pop() + ')' : ''};
+}
+
+/* ⚡ ASAP service (Mark 11/30): the tech's own blocks that day that overlap
+ * the appointment now start when it ends. A block that runs past the
+ * appointment keeps its end time (it just starts later); a block that sat
+ * entirely inside it moves to the appointment's end with its full length,
+ * and anything it then overlaps starts after it, in order. A block that
+ * began BEFORE the appointment is split around it: the part before stays,
+ * the rest picks up when the appointment ends. Left alone: field work (the
+ * appointment is already placed after it), service appointments, all-day
+ * events, and "out"/"off" events. Events the tech is only a guest on can't
+ * be moved and are reported. */
+function asapShiftBlocks_(cal, y, start, end, tz, dryrun) {
+  var moved = [], stuck = [];
+  var fmt = function (d) { return Utilities.formatDate(d, tz, 'h:mm a'); };
+  var evs = [];
+  try { evs = cal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59')); } catch (eG) { return {moved: moved, notMoved: ['calendar unreadable']}; }
+  evs = evs.filter(function (ev) {
+    if (ev.isAllDayEvent()) return false;
+    var t = String(ev.getTitle() || '');
+    if (/field\s*work/i.test(t) || /^(ASAP )?Service: /.test(t) || /\b(out|off)\b/i.test(t)) return false;
+    return ev.getEndTime() > start;
+  }).sort(function (a, b) { return a.getStartTime() - b.getStartTime(); });
+  var cursor = end;
+  evs.forEach(function (ev) {
+    var es = ev.getStartTime(), ee = ev.getEndTime();
+    if (es >= cursor) return;   // starts after the appointment (and anything pushed into it)
+    var name = String(ev.getTitle() || '').slice(0, 40);
+    try {
+      if (es < start) {   // began before the appointment: split around it
+        var tail = ee > cursor ? ee : new Date(cursor.getTime() + (ee.getTime() - start.getTime()));
+        moved.push(name + ' → ' + fmt(es) + '–' + fmt(start) + ', then ' + fmt(cursor) + '–' + fmt(tail));
+        if (!dryrun) {
+          var desc = ''; try { desc = String(ev.getDescription() || ''); } catch (eD) {}
+          var loc = ''; try { loc = String(ev.getLocation() || ''); } catch (eL) {}
+          ev.setTime(es, start);
+          cal.createEvent(ev.getTitle(), cursor, tail, {description: desc, location: loc});
+        }
+        if (tail > cursor && ee <= cursor) cursor = tail;
+        return;
+      }
+      var ne = ee > cursor ? ee : new Date(cursor.getTime() + (ee.getTime() - es.getTime()));
+      moved.push(name + ' → ' + fmt(cursor) + '–' + fmt(ne));
+      if (!dryrun) ev.setTime(cursor, ne);
+      if (ee <= cursor) cursor = ne;
+    } catch (eM) { stuck.push(name); }
+  });
+  return {moved: moved, notMoved: stuck};
 }
 
 /* 🧹 Cleaning request (Walter 9/28): a piano-card action that books
