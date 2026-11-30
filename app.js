@@ -5051,7 +5051,12 @@ async function punchVerify(action, p, phase, fallbackMsg) {
 // the plate hides the work afterwards, so rework is off the table.
 // + Notching and Pins (Walter 10/13, Hunter's 100926rawlings09): it has its own manager
 // checklist; Restringing and DHRT keep the tech's self-check when advancing
-const QC_PHASES = ['CAP', 'PRSB - Downbearing', 'PRSB - Notching and Pins', 'Action Problems and Hammer Prep'];   // + upright refurb mini-QC (Jacob 9/22)
+const QC_PHASES = ['CAP', 'PRSB - Downbearing', 'PRSB - Notching and Pins', 'Action Problems and Hammer Prep',   // + upright refurb mini-QC (Jacob 9/22)
+  // DHRT back on the gate (Mark 11/30): off it since the training month ended
+  // 10/3, so a DHRT could move on unchecked and its fixes landed on whoever
+  // did QC & Assembly. A failed DHRT mini-QC sends the 🔁 Rework card to the
+  // DHRT tech who requested it, and their clock-in pre-selects Rework.
+  'DHRT'];
 // phases that NEVER need a mini-QC to advance — the training-month catch-all
 // below does not apply to them either:
 //   Post Sale QC — the pre-delivery final QC is itself the check (Mark 9/8)
