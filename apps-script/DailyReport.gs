@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-11-24.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-11-30.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -12035,10 +12035,11 @@ function timeOffStatus_(req, who) {
       var toLang = teamLang_(tech, '');
       var detail = ' — ' + span + (v[4] ? ' (' + v[4] + ')' : '') + ' (' + first + '). ';
       notifyTeam_([tech], t_(toLang,
-        (status === 'approved' ? '✅ Time off APPROVED' : '❌ Time off DENIED') + detail
-          + (status === 'approved' ? 'Enjoy!' : 'Talk to ' + first + ' if you have questions.'),
-        (status === 'approved' ? '✅ Tiempo libre APROBADO' : '❌ Tiempo libre DENEGADO') + detail
-          + (status === 'approved' ? '¡Que lo disfrutes!' : 'Habla con ' + first + ' si tienes preguntas.')));
+        // no "Enjoy!" on an approval (Mark 11/30) — the text ends at the dates
+        (status === 'approved' ? '✅ Time off APPROVED' + detail.trim()
+          : '❌ Time off DENIED' + detail + 'Talk to ' + first + ' if you have questions.'),
+        (status === 'approved' ? '✅ Tiempo libre APROBADO' + detail.trim()
+          : '❌ Tiempo libre DENEGADO' + detail + 'Habla con ' + first + ' si tienes preguntas.')));
       texted = true;
       try { cache.put(tkey, '1', 3600); } catch (eP) {}
     } catch (eN) { /* text best-effort */ }
