@@ -13423,10 +13423,20 @@ const STALL_DAYS = {
   'Refinishing': 30, 'QC & Assembly': 10, '2nd Tuning': 5,
   'Exit Prep - Admin': 7, 'Assessment': 7, 'New Arrival - Admin': 5,
 };
-function stalledPianos() {
+// Refurbs (Mark 11/30): ONE span for the whole refurb, any of its phases
+// (the four + the old single "Refurb Checklist") — 14 days, so flagged past
+// 28 days in the building. LIST ONLY: the manager scorecard's stalled count
+// (and the bridge's daily Scorecard Log snapshot) leave refurbs out until
+// Brigham/Karmel decide — the scorecard calls stalledPianos() without it.
+const STALL_REFURB_DAYS = 14;
+const STALL_REFURB_SET = new Set([...REFURB_UPRIGHT_PHASES, 'Refurb Checklist']);
+function stallLimit(p, withRefurb) {
+  return STALL_DAYS[p.phase] || (withRefurb && STALL_REFURB_SET.has(p.phase) ? STALL_REFURB_DAYS : 0);
+}
+function stalledPianos(withRefurb) {
   return S.data.pianos
-    .filter(p => p.active && inShopwork(p) && STALL_DAYS[p.phase] && p.entered)
-    .map(p => ({p, lim: STALL_DAYS[p.phase],
+    .filter(p => p.active && inShopwork(p) && stallLimit(p, withRefurb) && p.entered)
+    .map(p => ({p, lim: stallLimit(p, withRefurb),
       age: Math.floor((Date.now() - new Date(p.entered + 'T12:00')) / 86400000)}))
     .filter(x => x.age > x.lim * 2)
     .sort((a, b) => b.age - a.age);
@@ -13449,7 +13459,7 @@ function recentWorkCell(p, withDate) {
   return `<td><span class="qurecent">${withDate ? '' : 'recent: '}${esc(last.tech)}${esc(when)}</span></td>`;
 }
 function stalledTable() {
-  const rows = stalledPianos();
+  const rows = stalledPianos(true);
   return `<table><tr><th>PIANO</th><th>SPOT</th><th>PHASE</th><th>DAYS IN BUILDING</th><th>PHASE STANDARD</th><th>RECENT WORK</th></tr>
     ${rows.map(({p, age, lim}) => `<tr class="mrow" data-row="${p.row}">
       <td>${esc(((p.year ? p.year + ' ' : '') + ([p.make, p.model].filter(Boolean).join(' ') || p.summary)).slice(0, 36))}<br>
@@ -13457,7 +13467,7 @@ function stalledTable() {
       <td>${esc(String(p.location || '—').slice(0, 14))}</td>
       <td>${esc(p.phase)}</td>
       <td><b style="color:#9e2020">${age} days</b></td>
-      <td>~${lim} days</td>${recentWorkCell(p, true)}</tr>`).join('')
+      <td>~${lim} days${STALL_REFURB_SET.has(p.phase) && !STALL_DAYS[p.phase] ? ' (whole refurb)' : ''}</td>${recentWorkCell(p, true)}</tr>`).join('')
     || '<tr><td colspan="6" class="empty">Nothing is sitting past its standard — great pace. 🎉</td></tr>'}
     </table>`;
 }
@@ -15436,8 +15446,8 @@ const REPORT_DEFS = () => [
    desc: 'Korban\u2019s hardware queue. Plate screws come from Curtis\u2019s sheet in his priority order, then any piano whose card says Plate screws \u201cIn hardware queue\u201d (set when its CAP mini-QC passes); a piano\u2019s visible hardware joins the list when it moves past CAP and stays through QC & Assembly until it is marked, furthest along first. Anyone can mark a row done, and every tap can be undone the same day. Korban gets the top of both lists by text at 11 AM every Monday.',
    html: () => '<div id="buffingBody"><div class="empty">Building the list…</div></div>'},
   {id: 'stalled', sec: 'shop', icon: '🐢', title: 'SITTING TOO LONG', count: (() => {
-     try { return stalledPianos().length; } catch (e) { return null; } })(),
-   desc: 'Custom Shopwork pianos in the building more than twice the typical span for their current phase — the 🐢 list that used to live inside the daily brief. Click a row to jump to the piano.',
+     try { return stalledPianos(true).length; } catch (e) { return null; } })(),
+   desc: 'Custom Shopwork pianos in the building more than twice the typical span for their current phase — the 🐢 list that used to live inside the daily brief. A refurb counts as one span (14 days) across its phases; refurbs show here but not in the manager scorecard\'s stalled count. Click a row to jump to the piano.',
    html: stalledTable},
   {id: 'tuningcheck', sec: 'shop', icon: '🎵', title: 'SHOWROOM TUNING CHECK', count: (() => {
      try { return tchkSplit(tchkRows()).shown.length; } catch (e) { return null; } })(),   // Good ones are hidden (Mark 10/20)
