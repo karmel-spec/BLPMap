@@ -5097,7 +5097,9 @@ const PHASEQC_URL = 'https://blpsalesapp.netlify.app/.netlify/functions/phase-qc
 /* ========= 🔍 MINI-QC QUEUE (Brigham 9/17) =========
  * Every mini-QC a tech has requested that nobody has passed or failed yet.
  * Feeds the report, the legend list and the pulsing yellow glow on the map. */
-const QCQ = {rows: null, at: 0, pending: new Set()};
+const QCQ = {rows: null, at: 0, pending: new Set(), rework: new Set()};
+// the piano's CURRENT phase has a failed mini-QC waiting to be fixed
+const reworkOpen = p => !!p && QCQ.rework.has(String(p.serial || '') + '|' + String(p.phase || ''));
 async function loadQcQueue() {
   QCQ.at = Date.now();
   try {
@@ -5108,6 +5110,19 @@ async function loadQcQueue() {
       {headers: {apikey: K, Authorization: 'Bearer ' + K}});
     const rows = await r.json();
     QCQ.rows = Array.isArray(rows) ? rows : [];
+    // 🔁 open reworks (Mark 11/30): a failed mini-QC whose phase hasn't been
+    // re-requested since — the latest request for that serial + phase still
+    // says 'rework'. The clock-in pickers pre-select 🔁 Rework on it so the
+    // fix is clocked as rework (the scorecard's Rework tile read 0.0 h while
+    // fixes were clocked under the phase name).
+    const ra = await fetch('https://ismacawxfvvllfinibbf.supabase.co/rest/v1/qc_requests?select=id,serial,phase,status&order=id.asc',
+      {headers: {apikey: K, Authorization: 'Bearer ' + K}});
+    const all = await ra.json();
+    if (Array.isArray(all)) {
+      const last = new Map();
+      all.forEach(x => last.set(String(x.serial || '') + '|' + String(x.phase || ''), x));
+      QCQ.rework = new Set([...last.values()].filter(x => x.status === 'rework').map(x => String(x.serial || '') + '|' + String(x.phase || '')));
+    }
   } catch (e) { QCQ.rows = QCQ.rows || []; }
   QCQ.pending = new Set(QCQ.rows.filter(x => x.status === 'pending').map(x => String(x.serial || '')));
   if (S.view === 'map') { try { renderMap(); } catch (e2) {} }
@@ -7320,11 +7335,12 @@ function popHTML(p) {
             <option value="Admin / Misc">📋 Admin / Misc</option>
             <option value="Moving">🚚 Moving</option>
             <option value="Buffing">🪞 Buffing</option>
-            <option value="Rework">🔁 Rework — fixing earlier work</option>
+            <option value="Rework"${reworkOpen(p) ? ' selected' : ''}>🔁 Rework — fixing earlier work</option>
             ${inShopwork(p) ? '' : '<option value="Showroom Tuning">🎵 Showroom Tuning</option>'}
             <option value="" disabled>— shop phases —</option>
             ${opts.map(ph => `<option value="${esc(ph)}">${esc(ph)}</option>`).join('')}
           </select></div>
+        ${reworkOpen(p) ? `<div class="clkrwnote" style="font-size:12px;color:#9a5b13;margin:2px 0 4px">🔁 ${esc(p.phase)} came back from mini-QC with fixes — clock the fix as Rework, then re-request the mini-QC.</div>` : ''}
         <input class="clkother" placeholder="what are you doing on this piano?" maxlength="60" hidden>
         <label class="row clktrainrow" style="gap:8px;cursor:pointer;align-items:center">
           <input type="checkbox" class="clktrain" style="width:17px;height:17px">
@@ -8164,6 +8180,7 @@ function wirePop(p) {
     if (sel) { sel.onchange = () => { refresh(); if (sel.value === '__other__' && oth) oth.focus(); }; sel.onclick = ev => ev.stopPropagation(); }
     if (trainBox) { trainBox.onchange = refresh; trainBox.onclick = ev => ev.stopPropagation(); }
     if (oth) { oth.oninput = refresh; oth.onclick = ev => ev.stopPropagation(); }
+    if (sel && sel.value) refresh();   // a pre-selected 🔁 Rework lights the button
     if (inBtn) inBtn.onclick = async ev => {
       ev.stopPropagation(); popPinned = true;
       if (preQueue(p) && !isAdminUser()) {
@@ -20666,7 +20683,7 @@ function dockSwitchSetup(dock, menu) {
     // the work this person last clocked on this piano, if any (a training line is not carried over)
     const mine = (tl || []).filter(r => String(r.serial || '').toLowerCase() === String(p.serial).toLowerCase()
       && r.phase && !/^training/i.test(r.phase)).sort((a, b) => new Date(b.start) - new Date(a.start))[0];
-    const pre = want || (mine ? mine.phase : '');
+    const pre = reworkOpen(p) ? 'Rework' : want || (mine ? mine.phase : '');   // an open 🔁 rework wins (Mark 11/30)
     pick.hidden = false;
     pick.innerHTML = `<div class="dpk-top"><b>🎹 ${esc(String(p.summary || '').slice(0, 34))} · #${esc(p.serial)}</b>
         <button class="dpk-back">‹ ${tr('back', 'atrás')}</button></div>
