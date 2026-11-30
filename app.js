@@ -19894,16 +19894,31 @@ function renderManager() {
     if (mk) { const [name, rows] = mk(); downloadCsv(name, rows); }
   });
 }
-/* Current Team roster → {firstname: Position} for the coverage population.
+/* Current Team roster (+ anyone who left in the last 45 days, from Former
+ * BLP) → {firstname: Position} for the coverage population.
  * A failed read is null (coverage shows "not computed"), never an empty
  * roster that would silently count nobody or everybody. */
 async function loadScRoster() {
   S.scRoster = undefined;
   try {
     const r = await fetchT(TEAM_ROSTER_API + '?key=pianoman', {}, 20000);
-    const rows = ((await r.json()).tabs || {})['Current Team'] || [];
+    const tabs = (await r.json()).tabs || {};
+    const rows = tabs['Current Team'] || [];
     const out = {};
     rows.slice(1).forEach(row => { const f = String(row[0] || '').trim().toLowerCase(); if (f) out[f] = String(row[2] || '').trim() || '(no position)'; });
+    // someone who LEFT still counts for the month they worked (Mark 11/30 —
+    // Lupita, last day 11/25, moved to Former BLP 11/30 and dropped out of
+    // November's coverage). Former BLP rows with a real End date in the last
+    // 45 days (the scorecard window is 30) — never a name already on Current
+    // Team (first names repeat across 400 old rows: Jacob, Garrett, Matthew…)
+    const recent = Date.now() - 45 * 86400000;
+    (tabs['Former BLP'] || []).slice(1).forEach(row => {
+      const f = String(row[0] || '').trim().toLowerCase();
+      const end = String(row[4] || '').trim();
+      const t = /^\d{4}-\d{2}-\d{2}$/.test(end) ? new Date(end + 'T12:00').getTime()
+        : /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(end) ? new Date(end).getTime() : NaN;
+      if (f && !out[f] && t >= recent) out[f] = String(row[2] || '').trim() || '(no position)';
+    });
     S.scRoster = rows.length > 1 ? out : null;
   } catch (e) { S.scRoster = null; }
   if (S.view === 'manager') renderManager();
