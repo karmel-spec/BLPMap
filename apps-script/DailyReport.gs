@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-11-30.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-11-30.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -4779,12 +4779,20 @@ function scheduleServiceAsap_(req) {
     return combineService_(master, techCal, hit, req, minutes, found, techName, tz, true);
   }
 
+  // 8:00, or right after any field work / booked customer appointment that
+  // would overlap it (Mark 11/30 — McKinly's 8:00 "Saratoga Springs:
+  // GZ/SC/QB: …" tuning only counted as field work if titled "field work")
   var start = new Date(y + 'T08:00:00');
   if (techCal) {
-    var dayEvents = techCal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'));
-    var fieldwork = dayEvents.filter(function (ev) { return /field\s*work/i.test(ev.getTitle() || ''); })
-      .sort(function (a, b) { return a.getEndTime() - b.getEndTime(); }).pop();
-    if (fieldwork && fieldwork.getEndTime() > start) start = fieldwork.getEndTime();
+    var fixedEv = techCal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'))
+      .filter(function (ev) { return !ev.isAllDayEvent() && asapFixedEvent_(ev); });
+    for (var g = 0, again = true; again && g < 10; g++) {
+      again = false;
+      var endTry = new Date(start.getTime() + minutes * 60000);
+      fixedEv.forEach(function (ev) {
+        if (ev.getStartTime() < endTry && ev.getEndTime() > start) { start = new Date(ev.getEndTime().getTime()); again = true; }
+      });
+    }
   }
   var end = new Date(start.getTime() + minutes * 60000);
 
@@ -4818,10 +4826,20 @@ function scheduleServiceAsap_(req) {
  * entirely inside it moves to the appointment's end with its full length,
  * and anything it then overlaps starts after it, in order. A block that
  * began BEFORE the appointment is split around it: the part before stays,
- * the rest picks up when the appointment ends. Left alone: field work (the
- * appointment is already placed after it), service appointments, all-day
+ * the rest picks up when the appointment ends. Left alone: field work and
+ * booked customer appointments (the appointment is already placed after
+ * them), service appointments, all-day
  * events, and "out"/"off" events. Events the tech is only a guest on can't
  * be moved and are reported. */
+// field work or a booked customer appointment — never moved, and an ASAP
+// appointment goes after it: "Field…" / "field work" titles, the GZ/SC/QB
+// tuning code, or a street-address location (the clock-in pop-up's test)
+function asapFixedEvent_(ev) {
+  var t = String(ev.getTitle() || '');
+  var loc = ''; try { loc = String(ev.getLocation() || ''); } catch (eL) {}
+  return /field\s*work|^\s*field\b|\bfield\s*:/i.test(t) || /GZ\/SC\/QB/i.test(t)
+    || (loc.length > 10 && /\d/.test(loc) && /,|\bUT\b|\b\d{5}\b/.test(loc));
+}
 function asapShiftBlocks_(cal, y, start, end, tz, dryrun) {
   var moved = [], stuck = [];
   var fmt = function (d) { return Utilities.formatDate(d, tz, 'h:mm a'); };
@@ -4830,7 +4848,7 @@ function asapShiftBlocks_(cal, y, start, end, tz, dryrun) {
   evs = evs.filter(function (ev) {
     if (ev.isAllDayEvent()) return false;
     var t = String(ev.getTitle() || '');
-    if (/field\s*work/i.test(t) || /^(ASAP )?Service: /.test(t) || /\b(out|off)\b/i.test(t)) return false;
+    if (asapFixedEvent_(ev) || /^(ASAP )?Service: /.test(t) || /\b(out|off)\b/i.test(t)) return false;
     return ev.getEndTime() > start;
   }).sort(function (a, b) { return a.getStartTime() - b.getStartTime(); });
   var cursor = end;
