@@ -1057,13 +1057,13 @@ body{top:0!important}
 tr.jcp td{border-top:2px solid #e3e6e9;padding-top:9px}
 
 /* dashboard payroll / management / tidying clock cards */
-.db-pay .paybtn,.db-mgmt .paybtn,.db-tidy .paybtn,.db-timeoff .paybtn{display:block;width:100%;margin:9px 0 4px;padding:13px 14px;
-  font:700 15px/1.2 inherit;font-family:inherit;border:0;border-radius:10px;cursor:pointer;color:#fff}
+.db-pay .paybtn,.db-mgmt .paybtn,.db-tidy .paybtn,.db-timeoff .paybtn,.db-keys .paybtn,.db-outside .paybtn,.db-maint .paybtn{display:block;width:100%;margin:9px 0 4px;padding:13px 14px;
+  font-weight:700;font-size:15px;line-height:1.2;font-family:inherit;border:0;border-radius:10px;cursor:pointer;color:#fff}   /* was 'font:700 15px/1.2 inherit' — invalid, so these ran at 13px regular */
 .db-pay .payin{background:#2e7d4f}
 .db-pay .payin:hover{background:#256742}
-.db-pay .payout,.mgmtoff,.tidyoff{background:#9e2020}
-.db-pay .payout:hover,.mgmtoff:hover,.tidyoff:hover{background:#831a1a}
-.db-pay .paybtn:disabled,.db-mgmt .paybtn:disabled,.db-tidy .paybtn:disabled{opacity:.6;cursor:default}
+.db-pay .payout,.mgmtoff,.tidyoff,.keysoff,.outoff,.maintoff{background:#9e2020}
+.db-pay .payout:hover,.mgmtoff:hover,.tidyoff:hover,.keysoff:hover,.outoff:hover,.maintoff:hover{background:#831a1a}
+.db-pay .paybtn:disabled,.db-mgmt .paybtn:disabled,.db-tidy .paybtn:disabled,.db-keys .paybtn:disabled,.db-outside .paybtn:disabled,.db-maint .paybtn:disabled{opacity:.6;cursor:default}
 /* 🏖 Request time off on the dashboard (Mark 10/21) */
 .db-timeoff .paybtn{background:#2c5d96}
 .db-timeoff .paybtn:hover{background:#234a78}
@@ -1073,6 +1073,14 @@ tr.jcp td{border-top:2px solid #e3e6e9;padding-top:9px}
 .mgmton:hover{background:#4a6a90}
 .tidyon{background:#a8811f}
 .tidyon:hover{background:#8f6d19}
+/* 🎹 Marcelo's miscellaneous keytops (purple) and 🧰 outside projects (teal) got
+   the same full-width buttons (Mark 12/1 — they were the small default) */
+.keyson{background:#6b4fa0}
+.keyson:hover{background:#573f85}
+.outon{background:#2f7a78}
+.outon:hover{background:#246260}
+.mainton{background:#5d6b78}
+.mainton:hover{background:#4b5762}
 .paymsg.err{color:#9e2020;font-size:12.5px;margin:4px 0}
 
 /* clock adjustments */
