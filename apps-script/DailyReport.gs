@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-01.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-01.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -1652,6 +1652,14 @@ function doPost(e) {
       return json_(dr);
     }
     if (req.action === 'sendbrief') {
+      // once per 15 minutes (Mark 12/1): building + mailing takes ~30 s, past
+      // the app's 25 s timeout, and every retry sent the whole brief again —
+      // the 12/1 catch-up went out 5× (shop) / 4× (admin). A repeat inside the
+      // window is refused, whoever or whatever sends it.
+      var sbc = CacheService.getScriptCache(), sbPrev = null;
+      try { sbPrev = sbc.get('sendbriefAt'); } catch (eSc) {}
+      if (sbPrev) return json_({error: 'a brief was already sent at ' + sbPrev + ' — not sending it again', already: true});
+      try { sbc.put('sendbriefAt', Utilities.formatDate(new Date(), 'America/Denver', 'h:mm a'), 900); } catch (eSp) {}
       var sb = sendShopManagerReportTo_(SHOPMGR_TO);
       logAct_(who, 'Shop brief sent manually', 'briefing', sb.doc || '');
       return json_(sb);

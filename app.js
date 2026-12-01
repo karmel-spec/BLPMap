@@ -143,7 +143,7 @@ function fetchT(url, opts, ms) {
 // resent on an ambiguous answer (Walter 10/2): Curtis's one tuning request
 // for Steinway 76197 booked Korban twice because the first run succeeded but
 // Google answered with its HTML page, and the retry booked the next free slot.
-const ONE_SHOT_ACTIONS = /^(tune|service|cleaning|maintenance|timeoff|trainreq|teamreq|suggest|taskcard)$/;
+const ONE_SHOT_ACTIONS = /^(tune|service|cleaning|maintenance|timeoff|trainreq|teamreq|suggest|taskcard|sendbrief)$/;   // sendbrief: Mark 12/1 — retries mailed the brief 5×
 const ONE_SHOT_MSG = 'Google answered with an error page instead of a result, so this was NOT sent again — it may still have gone through. Check the calendar or list before trying again.';
 async function bridgeFetch(url, opts, budgetMs) {
   // budgetMs (optional): a total deadline for all attempts — the clock
