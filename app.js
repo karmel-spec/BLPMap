@@ -14343,7 +14343,8 @@ function adjKnownNames() {
 // roster nicknames for people who clock in under another name (Melissa 11/24,
 // 112326terry21: "Ezzy Lopp" on the roster and "Ezaray Lopp" on her punches both
 // showed in the missed-punch list). Key = the roster name squashed (adjNameKey).
-const ROSTER_NAME_ALIAS = {ezzylopp: 'Ezaray Lopp'};
+// "Alisa Merrill" (her maiden name, still on the roster) → "Alisa Miller" (Mark 12/1)
+const ROSTER_NAME_ALIAS = {ezzylopp: 'Ezaray Lopp', alisamerrill: 'Alisa Miller'};
 // the roster names reach the Time Clock even when the Team view was never
 // opened on this device (Melissa 10/28, 102826terry12: Joseph Larson, on the
 // roster but never clocked, wasn't in the name list) — one fetch, then the
