@@ -145,7 +145,13 @@ function fetchT(url, opts, ms) {
 // Google answered with its HTML page, and the retry booked the next free slot.
 const ONE_SHOT_ACTIONS = /^(tune|service|cleaning|maintenance|timeoff|trainreq|teamreq|suggest|taskcard|sendbrief)$/;   // sendbrief: Mark 12/1 — retries mailed the brief 5×
 const ONE_SHOT_MSG = 'Google answered with an error page instead of a result, so this was NOT sent again — it may still have gone through. Check the calendar or list before trying again.';
+// writes in flight — the local tab's sign-in bounce (below) waits for them
+let BRIDGE_INFLIGHT = 0;
 async function bridgeFetch(url, opts, budgetMs) {
+  BRIDGE_INFLIGHT++;
+  try { return await bridgeFetchRun(url, opts, budgetMs); } finally { BRIDGE_INFLIGHT--; }
+}
+async function bridgeFetchRun(url, opts, budgetMs) {
   // budgetMs (optional): a total deadline for all attempts — the clock
   // punches pass 60 s (Mark 9/15) so a tech is told within a minute instead
   // of ~2½. Other writes keep the default 4 × 25 s.
@@ -12176,7 +12182,15 @@ function initAuth() {
     const refresh = () => {
       const u = authUser();
       if (!u || u.pinOnly) return;   // PIN users have no Google token to refresh
-      if (u.exp * 1000 < Date.now() + 600000) { try { google.accounts.id.prompt(); } catch (ig) {} }
+      if (u.exp * 1000 < Date.now() + 600000) {
+        try {
+          google.accounts.id.prompt(n => {
+            // the quiet renewal is SKIPPED in the Claude app's browser pane (no FedCM
+            // there — Mark 12/1: the local tab lapsed every hour) → the local-only bounce
+            try { if (n && (n.isSkippedMoment && n.isSkippedMoment() || n.isNotDisplayed && n.isNotDisplayed())) localSilentBounce(u); } catch (eN) {}
+          });
+        } catch (ig) {}
+      }
       if (u.exp * 1000 < Date.now()) renderAuth();   // flip the box to "Session expired"
     };
     refresh();
@@ -12185,11 +12199,29 @@ function initAuth() {
   document.head.appendChild(s);
   renderAuth();
 }
+/* Local tab only (Mark 12/1): when GIS can't renew quietly, bounce through
+ * Google with prompt=none + the signed-in email — no chooser, no clicks while
+ * Google still knows the account — a few minutes before the hour runs out.
+ * Waits until the tab has been idle 2 min with no write in flight, and at
+ * most once per 20 min. Never on the live site: a whole-page bounce there is
+ * the "app randomly refreshes" Karmel reported 9/11. */
+let LAST_INPUT = Date.now();
+['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { LAST_INPUT = Date.now(); }, true));
+function localSilentBounce(u) {
+  if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || !u || !u.email) return;
+  if (u.exp * 1000 > Date.now() + 360000) return;              // more than 6 min left — next check
+  if (Date.now() - LAST_INPUT < 120000 || BRIDGE_INFLIGHT > 0) return;
+  if (document.querySelector('.adjediting, .adjaddbar .adjmsg.phmsg')) return;   // a clock edit is open
+  const last = Number(lsGet('blpSilentAt') || 0);
+  if (Date.now() - last < 1200000) return;
+  lsSet('blpSilentAt', String(Date.now()));
+  oidcLogin(u.email, true);
+}
 /* Google's own sign-in button (GIS) 400s on iOS Safari in both its popup
  * and redirect modes, so the visible sign-in controls navigate to Google's
  * plain OAuth page instead — out and back with the ID token in the hash.
  * Same JWT, same onGoogleCred, works identically in every browser. */
-function oidcLogin(hintEmail) {
+function oidcLogin(hintEmail, silent) {
   const nonce = (crypto.randomUUID ? crypto.randomUUID()
     : String(Math.random()).slice(2) + Date.now());
   lsSet('blpNonce', nonce);
@@ -12206,9 +12238,16 @@ function oidcLogin(hintEmail) {
   // re-auth of a known account: skip the chooser, Google bounces right back
   if (hintEmail) q.set('login_hint', hintEmail);
   else q.set('prompt', 'select_account');
+  if (silent) q.set('prompt', 'none');   // localSilentBounce: back with a token or an error, never a page
   location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q;
 }
 function consumeOidcHash() {
+  // a silent bounce Google could not answer (signed out of Google): drop the
+  // error from the address bar; the account box shows "session expired"
+  if (/[#&]error=/.test(location.hash || '') && /[#&]error=(interaction_required|login_required|consent_required|account_selection_required)/.test(location.hash)) {
+    history.replaceState(null, '', location.pathname + location.search);
+    return;
+  }
   const m = /[#&]id_token=([^&]+)/.exec(location.hash || '');
   if (!m) return;
   history.replaceState(null, '', location.pathname + location.search);
