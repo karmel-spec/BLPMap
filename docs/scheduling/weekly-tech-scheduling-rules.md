@@ -259,9 +259,11 @@ or the GLOBAL box) says to put words in the calendar TITLE ("add xyz to the cale
 of its title — Approve adds it automatically, so don't write it yourself.
 Korban's Hardware Buffing Queue block is exempt (its description is the
 standing queue list). Most blocks have no note and no "(see notes)".
-(3) Renner (Mark 2026-12-01): a CAP block for a piano whose sale notes (🏆 card
-lines or the Piano Log admin NOTES, col AA) ask for Renner parts gets
-" – Renner parts" in its calendar title — Approve adds it; don't write it. No
+(3) Hammer/parts brands (Mark 2026-12-01): from the sale notes (🏆 card lines
+or the Piano Log admin NOTES, col AA), a CAP block gets " – Renner parts",
+" – Renner hammers" or " – Renner parts + hammers" (hammers are ordered during
+CAP), and a DHRT block gets " – Renner hammers" or " – Abel hammers" so the
+tech knows which hammers to look for. Approve adds these; don't write them. No
 other sale item goes in a title; everything else rides in the notes with
 "(see notes)".
 

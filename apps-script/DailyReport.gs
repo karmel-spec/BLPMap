@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-01.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-01.5';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8487,7 +8487,7 @@ var CHATTER_RE = [
  * calendar" check, the schedule check's duplicate finder — compares titles
  * without it, so a re-run never doubles an event. */
 function calBaseTitle_(t) {
-  return String(t || '').replace(/\s*\(see notes\)\s*$/i, '').replace(/\s*–\s*Renner parts\s*$/i, '');
+  return String(t || '').replace(/\s*\(see notes\)\s*$/i, '').replace(/\s*\u2013\s*(?:Renner|Abel)\b[^\u2013()]*$/i, '');
 }
 
 /* ── Sale notes at CAP / PRSB (Mark 12/1) ────────────────────────────────
@@ -8501,9 +8501,11 @@ function calBaseTitle_(t) {
  *     is when specialty parts and big woodworking happen. Answering it (the
  *     item leaves the plan on the next save of the same week) closes it for
  *     good for that piano + phase.
- *  2. A CAP block for a piano whose sale notes mention Renner gets
- *     " – Renner parts" in its calendar TITLE. Everything else stays the
- *     existing "(see notes)". */
+ *  2. Brand words in the calendar TITLE (Mark 12/1): a CAP block gets
+ *     " – Renner parts" / " – Renner hammers" / " – Renner parts + hammers"
+ *     when the sale notes ask for Renner (hammers are ordered during CAP);
+ *     a DHRT block gets " – Renner hammers" or " – Abel hammers" so the tech
+ *     knows which hammers to look for. Everything else stays "(see notes)". */
 var SALE_ACK_PROP = 'saleItemAcks';
 var SALE_ITEM_RE = /^🏆 Sale notes — .* (\S+) \((CAP|PRSB)\)$/;
 function salePhaseGroup_(title) {
@@ -8554,7 +8556,30 @@ function serialIn_(title, map) {
   }
   return '';
 }
-function saleHasRenner_(o) { return !!o && /\brenner\b/i.test((o.sale || []).concat(o.admin || []).join('\n')); }
+function saleBrands_(o) {
+  var r = {rennerParts: false, rennerHammers: false, abel: false};
+  (o ? (o.sale || []).concat(o.admin || []) : []).forEach(function (l) {
+    if (/\brenner\b/i.test(l)) {
+      var ham = /hammer/i.test(l);
+      if (ham) r.rennerHammers = true;
+      if (!ham || /\b(parts?|action|components?|whippens?|wippens?|shanks?|jacks?)\b/i.test(l)) r.rennerParts = true;
+    }
+    if (/\babel\b/i.test(l) && /hammer|light|felt/i.test(l)) r.abel = true;   // Abel makes hammers ("Abel lights")
+  });
+  return r;
+}
+// the words that go after the block title, or ''
+function saleTitleTag_(evTitle, o) {
+  if (!o) return '';
+  var b = saleBrands_(o), t = String(evTitle || '');
+  if (salePhaseGroup_(t) === 'CAP' && !/renner/i.test(t)) {
+    return b.rennerParts && b.rennerHammers ? 'Renner parts + hammers' : b.rennerHammers ? 'Renner hammers' : b.rennerParts ? 'Renner parts' : '';
+  }
+  if (/\bDHRT\b/.test(t) && !/renner|abel/i.test(t)) {
+    return b.rennerHammers && b.abel ? 'Renner or Abel hammers? check' : b.rennerHammers ? 'Renner hammers' : b.abel ? 'Abel hammers' : '';
+  }
+  return '';
+}
 // called by saveProposal_ — adds the CAP/PRSB items and records the answered ones
 function saleItemsOnSave_(parsed, prevPlan, sameWeek) {
   var props = PropertiesService.getScriptProperties();
@@ -9004,11 +9029,10 @@ function applyScheduleLocked_(req) {
           // note or sale lines (Mark 10/30; sale lines only until then). Korban's
           // buffing block is exempt: its description is the standing queue list.
           var hasNotes = !!(saleTxt || (cleanNote && !/hardware buffing queue/i.test(evTitle)));
-          // " – Renner parts" in a CAP title when the sale notes ask for Renner (Mark 12/1)
-          var renner = salePhaseGroup_(evTitle) === 'CAP' && !/renner/i.test(evTitle)
-            && saleHasRenner_(saleAll && saleAll[serialIn_(evTitle, saleAll)]);
+          // CAP: " – Renner parts/hammers"; DHRT: " – Renner/Abel hammers" (Mark 12/1)
+          var brandTag = saleAll ? saleTitleTag_(evTitle, saleAll[serialIn_(evTitle, saleAll)]) : '';
           var seeNotes = hasNotes || /\(see notes\)\s*$/i.test(evTitle);
-          var calTitle = String(evTitle).replace(/\s*\(see notes\)\s*$/i, '') + (renner ? ' \u2013 Renner parts' : '') + (seeNotes ? ' (see notes)' : '');
+          var calTitle = String(evTitle).replace(/\s*\(see notes\)\s*$/i, '') + (brandTag ? ' \u2013 ' + brandTag : '') + (seeNotes ? ' (see notes)' : '');
           var opts = {description: (cleanNote ? cleanNote + '\n' : '') + saleTxt
             + 'Applied from the Shop Manager schedule proposal (' + plan.week + ')'};
           var spot = spotFor_(evTitle);
