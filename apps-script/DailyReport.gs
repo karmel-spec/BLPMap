@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-01.5';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-01.6';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8637,7 +8637,7 @@ function saleNotesClean_(scope) {
   return String(scope || '').split('\n').map(function (l) { return l.trim(); })
     .filter(function (l) { return /^🏆/.test(l); })
     .map(function (l) { return l.replace(/^🏆\s*/, '').trim(); })
-    .filter(function (l) { return l && !/^From .{1,40} sale \d/i.test(l); })
+    .filter(function (l) { return l && !/^From .{1,40} sale\b.{0,40}\d/i.test(l); })
     .map(function (l) { return l.replace(/^(Fix requests|Piano note|Service \/ fix requests[^:]*)\s*:\s*/i, '').trim(); })
     .filter(function (l) { return l.length >= 3 && !MONEY.test(l) && !PERSONAL.test(l); })   // the line goes whole or not at all
     .slice(0, 6);

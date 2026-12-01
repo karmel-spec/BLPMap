@@ -3221,7 +3221,7 @@ function wonScopeBox(p) {
   const won = String(p.scopeNotes || '').split('\n').filter(l => l.trim().startsWith('🏆'))
     .map(l => l.trim().replace(/^🏆\s*/u, ''));
   if (!won.length) return '';
-  return `<div class="wonscope" style="background:#f3f8f1;border:1px solid #cfe0c8;border-left:4px solid #2f7d4f;border-radius:0 10px 10px 0;padding:8px 11px;margin:4px 0 8px;font-size:13px;line-height:1.55">${won.map(l => /^From .{1,40} sale \d/.test(l)
+  return `<div class="wonscope" style="background:#f3f8f1;border:1px solid #cfe0c8;border-left:4px solid #2f7d4f;border-radius:0 10px 10px 0;padding:8px 11px;margin:4px 0 8px;font-size:13px;line-height:1.55">${won.map(l => /^From .{1,40} sale\b.{0,40}\d/.test(l)
     ? `<div style="font-weight:700;color:#2f7d4f">🏆 ${esc(l)}</div>` : `<div>• ${esc(l)}</div>`).join('')}</div>`;
 }
 function shopTagFields(p) {
