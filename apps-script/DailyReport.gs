@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-11-30.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-01.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -1699,6 +1699,24 @@ function doPost(e) {
     }
     // per-tech dashboard: PRs, piano history, anniversary — from the Time Log
     // ⚙️ Settings page (Brigham 9/4) — all gated by settingsAdmin_
+    // 🌅 morning-brief trigger check (Mark 12/1 — no brief and no scorecard
+    // snapshot that morning: morningBriefs never started). Lists this
+    // project's triggers owned by the bridge account; with fix:true and no
+    // morningBriefs trigger, installs the ~7:45 one (nothing else touched).
+    if (req.action === 'briefstrigger') {
+      if (!settingsAdmin_(req._g)) return json_({error: 'Owners, Melissa and Mark only.'});
+      var tl0 = ScriptApp.getProjectTriggers().map(function (t) {
+        var src = ''; try { src = String(t.getEventType()); } catch (eT) {}
+        return t.getHandlerFunction() + (src ? ' (' + src + ')' : '');
+      });
+      var hasMB = tl0.some(function (x) { return x.indexOf('morningBriefs') === 0; });
+      if (req.fix && !hasMB) {
+        ScriptApp.newTrigger('morningBriefs').timeBased()
+          .everyDays(1).atHour(7).nearMinute(45).inTimezone('America/Denver').create();
+        logAct_(who, 'Morning brief trigger reinstalled', 'briefing', 'was missing');
+      }
+      return json_({ok: true, morningBriefs: hasMB, installed: !!(req.fix && !hasMB), triggers: tl0, count: tl0.length});
+    }
     if (req.action === 'settingsdump') {
       if (!settingsAdmin_(req._g)) return json_({error: 'Settings are for owners, Melissa and Mark only.'});
       var sd = permData_();
