@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-01.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-01.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8205,6 +8205,15 @@ function saveProposal_(req) {
       return {error: 'refusing to save a proposal with no technicians — nothing saved'};
     }
   }
+  // 🏆 sale notes at CAP / PRSB (Mark 12/1) — add the manager items, record answered ones
+  var saleRes = null;
+  try {
+    var prev = latestProposal_();
+    var prevPlan = prev && prev.ok ? prev.plan : null;
+    var sameWeek = !!(prev && prev.ok && prev.meta && String(prev.meta.weekStart || '') === String(req.weekStart || ''));
+    saleRes = saleItemsOnSave_(parsed, prevPlan, sameWeek && !botSaver);   // a bot re-draft never closes one
+    if (saleRes.added) plan = JSON.stringify(parsed);
+  } catch (eSale) { saleRes = {error: String(eSale).slice(0, 120)}; }
   var savedBy = String((req.user && req.user.name) || req.by || '').slice(0, 80);
   // aiRevised (Walter 9/18): the Planner-notes flow saves under the NAME of the
   // human who clicked apply — correct, since they asked for it and it may
@@ -8243,7 +8252,7 @@ function saveProposal_(req) {
   try { proposalHistoryPush_(sh, curMeta, savedBy); } catch (eH) {}
   sh.clearContents();
   sh.getRange(1, 1, rows.length, 1).setValues(rows);
-  return {ok: true, week: meta.week};
+  return {ok: true, week: meta.week, saleItems: saleRes};
 }
 // saver names that count as automation for the overwrite guard
 var PROPOSAL_BOT_RE = /claude|cloud|scheduler|routine|automation|bot\b|draft/i;
@@ -8477,7 +8486,125 @@ var CHATTER_RE = [
  * Brigham's sale (Mark 10/22). Every title match — Approve's "already on the
  * calendar" check, the schedule check's duplicate finder — compares titles
  * without it, so a re-run never doubles an event. */
-function calBaseTitle_(t) { return String(t || '').replace(/\s*\(see notes\)\s*$/i, ''); }
+function calBaseTitle_(t) {
+  return String(t || '').replace(/\s*\(see notes\)\s*$/i, '').replace(/\s*–\s*Renner parts\s*$/i, '');
+}
+
+/* ── Sale notes at CAP / PRSB (Mark 12/1) ────────────────────────────────
+ * Steinway 289994 was sold with "New pinblock" and "Upgraded action parts
+ * (Renner)" in the Piano Log's admin NOTES (col AA). Renner reached Courtney
+ * only because someone typed it into her CAP title; the pinblock never
+ * reached anyone and was not put in. Two guards:
+ *  1. When a saved week plan has a CAP or PRSB block for a piano whose sale
+ *     notes (the card's 🏆 lines + col AA) say anything, a 🛎 Manager
+ *     Clarification item lists them for that phase. CAP and PRSB only — that
+ *     is when specialty parts and big woodworking happen. Answering it (the
+ *     item leaves the plan on the next save of the same week) closes it for
+ *     good for that piano + phase.
+ *  2. A CAP block for a piano whose sale notes mention Renner gets
+ *     " – Renner parts" in its calendar TITLE. Everything else stays the
+ *     existing "(see notes)". */
+var SALE_ACK_PROP = 'saleItemAcks';
+var SALE_ITEM_RE = /^🏆 Sale notes — .* (\S+) \((CAP|PRSB)\)$/;
+function salePhaseGroup_(title) {
+  var t = String(title || '');
+  if (/\bCAP\b/.test(t)) return 'CAP';
+  if (/\bPRSB\b|downbearing|notching and pins/i.test(t)) return 'PRSB';
+  return '';
+}
+// col AA lines worth a manager's eye: no money, no contact details, no old
+// "[CAP: 2026-05-07] completed by …" bookkeeping
+function adminNoteLines_(txt) {
+  var PERSONAL = /[\w.+-]+@[\w-]+\.[\w.]+|\(?\b\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}\b|\b\d{2,6}\s+(?:[NSEW]\.?\s+)?[A-Za-z0-9.' ]{2,30}\s(?:st|street|rd|road|dr|drive|ave|avenue|ln|lane|ct|court|cir|circle|way|blvd|pl|place|trail|hwy)\b/i;
+  var MONEY = /\$\s?\d|\b\d[\d,]*\s?(?:dollars|usd)\b|\b(pay|paid|payment|deposit|invoice|price|priced|cost|financ|insurance|refund|balance|owe|loan|interest)/i;
+  return String(txt || '').split(/\n+/).map(function (l) { return l.replace(/^[\s*•-]+|[\s*]+$/g, '').trim(); })
+    .filter(function (l) { return l.length >= 3 && !MONEY.test(l) && !PERSONAL.test(l) && !/^\[[^\]]+\]/.test(l) && !/^private|keep contact info/i.test(l); })
+    .map(function (l) { return l.length > 220 ? l.slice(0, 217).replace(/\s+\S*$/, '') + '…' : l; })
+    .slice(0, 8);
+}
+// serial → {piano, row, sale: [🏆 lines], admin: [col AA lines]} for active pianos;
+// col AA is read from the sheet (the app's copy stops at 300 characters)
+function saleNotesBySerial_() {
+  var out = {};
+  var live = JSON.parse(UrlFetchApp.fetch(APP_URL + '/api/data').getContentText());
+  var rows = {};
+  (live.pianos || []).forEach(function (p) {
+    if (!p.serial || !p.active) return;
+    out[String(p.serial)] = {piano: String(p.make || '').trim(), row: Number(p.row) || 0,
+                             sale: saleNotesClean_(p.scopeNotes), admin: []};
+    if (p.row >= 2 && p.row < 900000) rows[p.row] = String(p.serial);
+  });
+  try {
+    var sh = pianoSheet_(SpreadsheetApp.openById(PIANO_LOG_ID));
+    var last = sh.getLastRow();
+    var aa = sh.getRange(1, 27, last, 1).getValues();
+    Object.keys(rows).forEach(function (r) {
+      var o = out[rows[r]];
+      if (o && aa[r - 1]) o.admin = adminNoteLines_(aa[r - 1][0]);
+    });
+  } catch (eAA) { /* 🏆 lines only */ }
+  return out;
+}
+function serialIn_(title, map) {
+  var runs = String(title || '').match(/[A-Za-z]*\d{3,}[A-Za-z0-9]*/g) || [];
+  for (var i = 0; i < runs.length; i++) {
+    if (map[runs[i]]) return runs[i];
+    var dg = runs[i].replace(/\D/g, '');
+    if (map[dg]) return dg;
+  }
+  return '';
+}
+function saleHasRenner_(o) { return !!o && /\brenner\b/i.test((o.sale || []).concat(o.admin || []).join('\n')); }
+// called by saveProposal_ — adds the CAP/PRSB items and records the answered ones
+function saleItemsOnSave_(parsed, prevPlan, sameWeek) {
+  var props = PropertiesService.getScriptProperties();
+  var acks = {};
+  try { acks = JSON.parse(props.getProperty(SALE_ACK_PROP) || '{}'); } catch (e) { acks = {}; }
+  var bns = Array.isArray(parsed.bottlenecks) ? parsed.bottlenecks : [];
+  var key = function (t) { var m = SALE_ITEM_RE.exec(String(t || '')); return m ? m[1] + '|' + m[2] : ''; };
+  var have = {};
+  bns.forEach(function (b) { var k = key(b && b[0]); if (k) have[k] = 1; });
+  // answered = it was in this week's saved plan and a person's save left it out
+  var newAck = 0;
+  if (sameWeek && prevPlan && Array.isArray(prevPlan.bottlenecks)) {
+    prevPlan.bottlenecks.forEach(function (b) {
+      var k = key(b && b[0]);
+      if (k && !have[k] && !acks[k]) { acks[k] = new Date().toISOString(); newAck++; }
+    });
+  }
+  if (newAck) props.setProperty(SALE_ACK_PROP, JSON.stringify(acks));
+  var want = {};   // serial|grp → [who · day]
+  var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  var notes = null;
+  (parsed.techs || []).forEach(function (tc) {
+    (tc.days || []).forEach(function (blocks, di) {
+      (blocks || []).forEach(function (b) {
+        var grp = salePhaseGroup_(b && b[3]);
+        if (!grp) return;
+        if (!notes) { try { notes = saleNotesBySerial_(); } catch (eN) { notes = {}; } }
+        var ser = serialIn_(b[3], notes);
+        if (!ser) return;
+        var k = ser + '|' + grp;
+        (want[k] = want[k] || []).push(String(tc.name || '').split(/\s+/)[0] + ' ' + (DAYS[di] || ''));
+      });
+    });
+  });
+  var added = 0;
+  Object.keys(want).forEach(function (k) {
+    if (have[k] || acks[k]) return;
+    var ser = k.split('|')[0], grp = k.split('|')[1], o = notes[ser];
+    if (!o || !(o.sale.length || o.admin.length)) return;
+    var when = want[k].filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ');
+    var body = 'Scheduled this week: ' + when + '. Brigham’s sale notes for this piano:'
+      + (o.sale.length ? '\n🏆 On the card: ' + o.sale.map(function (l) { return '\n• ' + l; }).join('') : '')
+      + (o.admin.length ? '\n📒 Piano Log admin notes: ' + o.admin.map(function (l) { return '\n• ' + l; }).join('') : '')
+      + '\nConfirm what belongs to ' + grp + ' is covered — parts ordered, who does it — or say it does not apply. Once answered this stays closed for this piano’s ' + grp + '.';
+    bns.push(['🏆 Sale notes — ' + (o.piano || 'Piano') + ' ' + ser + ' (' + grp + ')', body]);
+    added++;
+  });
+  if (added) parsed.bottlenecks = bns;
+  return {added: added, acked: newAck};
+}
 
 function saleNotesClean_(scope) {
   var PERSONAL = /[\w.+-]+@[\w-]+\.[\w.]+|\(?\b\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}\b|\b\d{2,6}\s+(?:[NSEW]\.?\s+)?[A-Za-z0-9.' ]{2,30}\s(?:st|street|rd|road|dr|drive|ave|avenue|ln|lane|ct|court|cir|circle|way|blvd|pl|place|trail|hwy)\b/i;
@@ -8650,6 +8777,8 @@ function applyScheduleLocked_(req) {
   // standing rule (Brigham 2026-08-17): every scheduled piano event carries the
   // piano's CURRENT map spot in the Google event's location field (bare value)
   var spotBySerial = {}, plateBySerial = {}, saleBySerial = {};
+  var saleAll = null;   // serial → 🏆 + col AA lines, for the Renner title (Mark 12/1)
+  try { saleAll = saleNotesBySerial_(); } catch (eSA) { saleAll = null; }
   try {
     var live = JSON.parse(UrlFetchApp.fetch(APP_URL + '/api/data').getContentText());
     (live.pianos || []).forEach(function (p) {
@@ -8875,7 +9004,11 @@ function applyScheduleLocked_(req) {
           // note or sale lines (Mark 10/30; sale lines only until then). Korban's
           // buffing block is exempt: its description is the standing queue list.
           var hasNotes = !!(saleTxt || (cleanNote && !/hardware buffing queue/i.test(evTitle)));
-          var calTitle = hasNotes && !/\(see notes\)\s*$/i.test(evTitle) ? evTitle + ' (see notes)' : evTitle;
+          // " – Renner parts" in a CAP title when the sale notes ask for Renner (Mark 12/1)
+          var renner = salePhaseGroup_(evTitle) === 'CAP' && !/renner/i.test(evTitle)
+            && saleHasRenner_(saleAll && saleAll[serialIn_(evTitle, saleAll)]);
+          var seeNotes = hasNotes || /\(see notes\)\s*$/i.test(evTitle);
+          var calTitle = String(evTitle).replace(/\s*\(see notes\)\s*$/i, '') + (renner ? ' \u2013 Renner parts' : '') + (seeNotes ? ' (see notes)' : '');
           var opts = {description: (cleanNote ? cleanNote + '\n' : '') + saleTxt
             + 'Applied from the Shop Manager schedule proposal (' + plan.week + ')'};
           var spot = spotFor_(evTitle);

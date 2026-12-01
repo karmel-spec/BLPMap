@@ -20575,7 +20575,8 @@ function daySugFromCal(events, tl) {
     }
     if (!pianos.length) continue;
     const want = /^\s*tuning\s*:/i.test(t) ? 'Showroom Tuning'
-      : cut > 0 ? t.slice(cut + 3).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim()
+      // " – Renner parts" rides on CAP titles since 12/1 (bridge Approve) — not part of the phase
+      : cut > 0 ? t.slice(cut + 3).replace(/\([^)]*\)/g, ' ').replace(/\s*\u2013\s*Renner parts\b/i, ' ').replace(/\s+/g, ' ').trim()
       : /^\s*QC\b/i.test(t) ? 'QC' : '';
     for (const p of pianos) {
       if (over && clockedToday.has(String(p.serial))) continue;   // already done today

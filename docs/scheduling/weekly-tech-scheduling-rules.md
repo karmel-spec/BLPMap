@@ -259,6 +259,21 @@ or the GLOBAL box) says to put words in the calendar TITLE ("add xyz to the cale
 of its title — Approve adds it automatically, so don't write it yourself.
 Korban's Hardware Buffing Queue block is exempt (its description is the
 standing queue list). Most blocks have no note and no "(see notes)".
+(3) Renner (Mark 2026-12-01): a CAP block for a piano whose sale notes (🏆 card
+lines or the Piano Log admin NOTES, col AA) ask for Renner parts gets
+" – Renner parts" in its calendar title — Approve adds it; don't write it. No
+other sale item goes in a title; everything else rides in the notes with
+"(see notes)".
+
+**Sale notes at CAP / PRSB (Mark 2026-12-01).** Steinway 289994 was sold with
+"New pinblock" in the Piano Log admin NOTES and it was never put in. When a
+plan schedules a piano for CAP or PRSB and its sale notes (the card's 🏆 lines
+or col AA) say anything, the bridge adds a 🛎 Manager Clarification item
+"🏆 Sale notes — <make> <serial> (CAP|PRSB)" on save. Don't write, rewrite or
+drop these items; a manager's answer closes one for that piano's CAP or PRSB
+for good (a person's save that leaves it out = answered; bot re-drafts never
+close one). CAP and PRSB only — that's when specialty parts and big
+woodworking (pinblocks, Renner action parts, soundboards) happen.
 
 Brigham's rules so far (2026-07-27):
 - **Loosely follow the queue**: prioritize pianos highest in the Custom
