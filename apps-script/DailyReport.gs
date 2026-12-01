@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-01.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-01.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -1688,7 +1688,7 @@ function doPost(e) {
           var sgSum = sgFirst || (sgTxt.length > 150 ? sgTxt.slice(0, 150).replace(/\s+\S*$/, '') + '…' : sgTxt);
           var sgIcon = {bug: '🐛', edit: '✏️', idea: '💡'}[String(req.type || '')] || '💡';
           notifyTeam_(['Karmel'], sgIcon + ' ' + (sg.app || 'Store Map') + ' ' + String(req.type || 'idea') + ' from ' + sgWho + ': ' + sgSum
-            + (sg.screenshot ? ' 📎' : '') + ' (' + sg.id + ')');
+            + (sg.screenshots && sg.screenshots.length > 1 ? ' 📎×' + sg.screenshots.length : sg.screenshot ? ' 📎' : '') + ' (' + sg.id + ')');
         } catch (eK) { /* text best-effort */ }
       }
       return json_(sg);
@@ -6871,6 +6871,11 @@ function backfillRequestApps_() {
   if (filled) sh.getRange(2, 11, out.length, 1).setValues(out);
   return {ok: true, filled: filled, rows: vals.length, apps: counts};
 }
+var REQUEST_SHOTS_MAX = 6;
+// the Screenshot cell → its links (one per line since 12/1; older rows hold one)
+function reqShots_(v) {
+  return String(v || '').split(/\s+/).filter(function (u) { return /^https?:\/\//.test(u); });
+}
 function addRequest_(req) {
   var sh = requestsSheet_();
   var who = clockTech_(req) || 'Unknown';
@@ -6890,8 +6895,13 @@ function addRequest_(req) {
   // preferred path (8/25): the client pre-uploads via the sales-app service
   // account (request-shot) — this web app's own token has NO Drive scope in
   // the anonymous deployment, so the REST upload below always failed silently
-  var shot = /^https:\/\/(drive\.google\.com|blpsalesapp\.netlify\.app)\//.test(String(req.screenshotUrl || ''))
-    ? String(req.screenshotUrl) : '';
+  /* several photos per request (Mark 12/1 — Melissa had two screenshots for
+   * one time-fix problem and had to e-mail them): screenshotUrls[] next to the
+   * old single screenshotUrl; the Screenshot cell keeps them one per line */
+  var shotList = [].concat(req.screenshotUrls || [], req.screenshotUrl || []).map(String)
+    .filter(function (u, k, a) { return /^https:\/\/(drive\.google\.com|blpsalesapp\.netlify\.app)\//.test(u) && a.indexOf(u) === k; })
+    .slice(0, REQUEST_SHOTS_MAX);
+  var shot = shotList.join('\n');
   if (!shot && req.photo) {
     // Drive REST, not DriveApp — DriveApp throws in the anonymous web-app
     // context, which silently ate every screenshot the team attached
@@ -6921,7 +6931,8 @@ function addRequest_(req) {
   sh.appendRow([id, new Date().toISOString(), who, String(req.type || 'idea'),
     String(req.text || '').slice(0, 2000), String(req.context || '').slice(0, 300),
     shot, 'Requested', '', '', app]);
-  return {ok: true, id: id, screenshot: shot, app: app};
+  var shotsOut = reqShots_(shot);
+  return {ok: true, id: id, screenshot: shotsOut[0] || '', screenshots: shotsOut, app: app};
 }
 // '' when this status change is allowed, otherwise the reason (shown to the user)
 function handbookStatusBlock_(row, req) {
@@ -7051,7 +7062,7 @@ function requestsList_(app) {
       // row: the sheet row — a few August requests share an id (re-sent the
       // same second), so the list keys and status changes by row (Mark 11/2)
       out.push({id: String(v[0]), row: first + i, date: String(v[1]), who: String(v[2]), type: String(v[3]),
-                text: String(v[4]), context: String(v[5]), screenshot: String(v[6]),
+                text: String(v[4]), context: String(v[5]), screenshot: reqShots_(v[6])[0] || '', screenshots: reqShots_(v[6]),
                 status: String(v[7]) || 'Requested', statusBy: String(v[8]), statusAt: String(v[9]),
                 app: a});
     }
@@ -10526,7 +10537,7 @@ function newRequests_(refDate) {
     var type = String(vals[i][3] || 'request');
     out.push({id: String(vals[i][0]), who: String(vals[i][2] || ''), type: type,
               icon: ICON[type.toLowerCase()] || '📨', text: String(vals[i][4] || ''),
-              shot: /^https?:/.test(String(vals[i][6] || '')) ? String(vals[i][6]) : '',
+              shot: reqShots_(vals[i][6])[0] || '',
               status: String(vals[i][7] || ''),
               when: Utilities.formatDate(d, 'America/Denver', 'EEE h:mm a')});
   }

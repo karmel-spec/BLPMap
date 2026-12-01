@@ -4431,6 +4431,14 @@ const REQUEST_APPS = ['Admin Training', 'Agent App', 'BLP Website', 'Client Port
 const REQUEST_APP_ALIAS = {'mapa de la tienda': 'Store Map', 'mapa de tienda': 'Store Map',
   'aplicación de ventas': 'Sales App', 'app de ventas': 'Sales App', 'aplicación de la tienda': 'Shop App',
   'aplicación del taller': 'Shop App', 'app del taller': 'Shop App', 'otro': 'Other'};
+// a request's pictures (several since 12/1 — the bridge sends screenshots[];
+// older bridges / rows just the one screenshot)
+const reqShotList = r => (r && Array.isArray(r.screenshots) && r.screenshots.length ? r.screenshots
+  : String((r && r.screenshot) || '').split(/\s+/)).filter(u => /^https?:\/\//.test(u));
+const reqShotLinks = r => { const l = reqShotList(r); return l.map((u, k) =>
+  `<a href="${esc(u)}" target="_blank" rel="noopener">📎 ${l.length > 1 ? 'picture ' + (k + 1) : 'screenshot'} ↗</a>`).join(' · '); };
+const reqShotBrief = r => { const l = reqShotList(r); return !l.length ? '' : l.length === 1 ? '\nScreenshot: ' + l[0]
+  : '\nScreenshots:\n' + l.map((u, k) => `  ${k + 1}. ${u}`).join('\n'); };
 const reqApp = r => { const a = String((r && r.app) || '').trim(); return REQUEST_APP_ALIAS[a.toLowerCase()] || a || 'Store Map'; };
 function openSuggestBox() {
   const old = document.querySelector('.sgbox');
@@ -4468,18 +4476,18 @@ function openSuggestBox() {
       </div>
       <textarea class="sgtext" maxlength="1500" placeholder="What's wrong / what would make it better? A sentence or two is plenty."></textarea>
       <div class="sgrow">
-        <label class="sgshot">📷 Attach screenshot<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+        <label class="sgshot">📷 Attach screenshots<input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
         <span class="sgshotname"></span>
         <button class="sgsend">Send it 🚀</button>
       </div>
-      <div class="sgprev" hidden><img alt="screenshot preview"><button class="sgprevx" title="remove screenshot">✕</button></div>
+      <div class="sgprevs"></div>
       <div class="sgmsg"></div>
     </div>
     <div class="sgmine"><b>My requests</b><div class="sgminelist">loading…</div></div>
   </div>`;
   document.body.appendChild(ov);
   ov.onclick = ev => { if (ev.target === ov || ev.target.closest('.tvx')) ov.remove(); };
-  let type = 'edit', shotFile = null;
+  let type = 'edit', shots = [];   // several pictures per request (Mark 12/1)
   const PLACEHOLDER = {
     edit: "What's wrong / what would make it better? A sentence or two is plenty.",
     idea: "What's wrong / what would make it better? A sentence or two is plenty.",
@@ -4501,23 +4509,35 @@ function openSuggestBox() {
     x.classList.toggle('on', x.dataset.d === device));
   devPaint();
   ov.querySelectorAll('.sgdev').forEach(b => b.onclick = () => { device = b.dataset.d; devPaint(); });
+  /* several screenshots (Mark 12/1: Melissa e-mailed two pictures because the
+   * 💡 took one). Each pick ADDS to the list — a phone's picker often gives one
+   * photo at a time — up to SG_SHOTS_MAX; ✕ on a thumbnail drops that one. */
+  const SG_SHOTS_MAX = 6;
   const fin = ov.querySelector('.sgshot input');
-  const prev = ov.querySelector('.sgprev'), prevImg = prev.querySelector('img');
-  const clearShot = () => {
-    shotFile = null; fin.value = '';
-    ov.querySelector('.sgshotname').textContent = '';
-    prevImg.removeAttribute('src'); prev.hidden = true;
-  };
-  fin.onchange = () => {
-    shotFile = fin.files && fin.files[0];
-    ov.querySelector('.sgshotname').textContent = shotFile ? shotFile.name.slice(0, 22) : '';
-    if (shotFile) {   // inline thumbnail so you can see what you're sending
+  const prevs = ov.querySelector('.sgprevs');
+  const paintShots = () => {
+    ov.querySelector('.sgshotname').textContent = shots.length
+      ? shots.length + ' picture' + (shots.length > 1 ? 's' : '') + (shots.length >= SG_SHOTS_MAX ? ' (max)' : '') : '';
+    prevs.innerHTML = '';
+    shots.forEach((f, k) => {
+      const d = document.createElement('div');
+      d.className = 'sgprev';
+      d.innerHTML = '<img alt="screenshot preview"><button class="sgprevx" title="remove this picture">✕</button>';
+      d.querySelector('.sgprevx').onclick = () => { shots.splice(k, 1); paintShots(); };
       const rd = new FileReader();
-      rd.onload = () => { if (shotFile) { prevImg.src = rd.result; prev.hidden = false; } };
-      rd.readAsDataURL(shotFile);
-    } else { prevImg.removeAttribute('src'); prev.hidden = true; }
+      rd.onload = () => { d.querySelector('img').src = rd.result; };
+      rd.readAsDataURL(f);
+      prevs.appendChild(d);
+    });
   };
-  prev.querySelector('.sgprevx').onclick = clearShot;
+  const clearShot = () => { shots = []; fin.value = ''; paintShots(); };
+  fin.onchange = () => {
+    const picked = [...(fin.files || [])];
+    fin.value = '';   // the same file can be picked again after a ✕
+    for (const f of picked) if (shots.length < SG_SHOTS_MAX) shots.push(f);
+    if (picked.length && shots.length >= SG_SHOTS_MAX) { msg.className = 'sgmsg'; msg.textContent = `Up to ${SG_SHOTS_MAX} pictures per request.`; }
+    paintShots();
+  };
   const msg = ov.querySelector('.sgmsg');
   ov.querySelector('.sgsend').onclick = async ev => {
     const sendBtn = ev.currentTarget;
@@ -4540,7 +4560,7 @@ function openSuggestBox() {
     sendBtn.disabled = true;
     const sendWas = sendBtn.textContent;
     sendBtn.textContent = 'Sending…';
-    msg.className = 'sgmsg'; msg.textContent = shotFile ? 'Uploading screenshot…' : 'Sending…';
+    msg.className = 'sgmsg'; msg.textContent = shots.length ? 'Uploading ' + (shots.length > 1 ? shots.length + ' pictures' : 'screenshot') + '…' : 'Sending…';
     // which app + optional agent-training target (Lisa 9/11, request 091126litton05):
     // the same 💡 button is shared across the BLP apps, so say which one
     const appName = (ov.querySelector('.sgapp') || {}).value || 'Store Map';
@@ -4552,23 +4572,24 @@ function openSuggestBox() {
         + (agentName ? ' · 🤖 train ' + agentName : ''),
       ...authFields()};
     try {
-      if (shotFile) {
-        // upload through the sales-app service account — the bridge's own
-        // Drive token has no Drive scope in the anonymous web app, which
-        // silently ate every screenshot the team attached (fixed 8/25)
-        // an undecodable image (HEIC on desktop, corrupt file) must not
-        // sink the whole request — file it without the picture instead
-        const dataUrl = await downscalePhoto(shotFile, 1600, 0.85).catch(() => null);
+      // upload through the sales-app service account — the bridge's own Drive
+      // token has no Drive scope in the anonymous web app, which silently ate
+      // every screenshot the team attached (fixed 8/25). One picture at a time;
+      // a picture that can't be read or won't upload never sinks the request —
+      // it files with the rest and says which ones are missing.
+      const urls = [], misses = [];
+      for (let k = 0; k < shots.length; k++) {
+        const f = shots[k], label = shots.length > 1 ? `picture ${k + 1}` : 'the picture';
+        if (shots.length > 1) msg.textContent = `Uploading picture ${k + 1} of ${shots.length}…`;
+        const dataUrl = await downscalePhoto(f, 1600, 0.85).catch(() => null);
         if (!dataUrl) {
-          shotFailed = 'this browser can\u2019t read that image format'
-            + (/\.heic$|\.heif$/i.test(shotFile.name || '') || /heic|heif/i.test(shotFile.type || '')
-               ? ' (it\u2019s a HEIC photo from an iPhone)' : '')
-            + ' \u2014 take a screenshot (that saves as PNG) or convert it to JPG/PNG, then attach it to a follow-up suggestion';
+          misses.push(label + ': this browser can\u2019t read that image format'
+            + (/\.heic$|\.heif$/i.test(f.name || '') || /heic|heif/i.test(f.type || '') ? ' (it\u2019s a HEIC photo from an iPhone)' : '')
+            + ' \u2014 take a screenshot (PNG) or convert it to JPG/PNG');
+          continue;
         }
-        else {
         // 45s hard deadline + one retry: a stalled connection must never
-        // leave the button stuck on "Sending…" — worst case the suggestion
-        // files WITHOUT the picture and says so plainly
+        // leave the button stuck on "Sending…"
         let uj = null;
         for (let ua = 0; ua < 2 && !(uj && uj.url); ua++) {
           try {
@@ -4577,17 +4598,19 @@ function openSuggestBox() {
               // team key, not the user's pin: Google-signed-in users have no
               // pin, and an empty key made this endpoint reject every
               // screenshot (found 8/29) — same pattern as the card uploads
-              body: JSON.stringify({key: 'pianoman', id: Date.now().toString(36),
+              body: JSON.stringify({key: 'pianoman', id: Date.now().toString(36) + k,
                 photo: dataUrl.split(',')[1], photoType: 'image/jpeg',
-                photoName: (shotFile.name || 'screenshot.png').replace(/[^\w.-]+/g, '_').slice(0, 40)})}, 45000);
+                photoName: (f.name || 'screenshot.png').replace(/[^\w.-]+/g, '_').slice(0, 40)})}, 45000);
             uj = await up.json().catch(() => ({}));
           } catch (eUp) { uj = null; }
-          if (!(uj && uj.url) && ua === 0) msg.textContent = 'Upload is slow — retrying the screenshot…';
+          if (!(uj && uj.url) && ua === 0) msg.textContent = `Upload is slow — retrying ${label}…`;
         }
-        if (uj && uj.url) body.screenshotUrl = uj.url;
-        else shotFailed = 'the upload timed out (slow connection or a service hiccup) \u2014 your suggestion still went in; attach the picture to a follow-up when the connection is better';
-        }
+        if (uj && uj.url) urls.push(uj.url);
+        else misses.push(label + ': the upload timed out (slow connection or a service hiccup)');
       }
+      if (urls.length) { body.screenshotUrls = urls; body.screenshotUrl = urls[0]; }
+      if (misses.length) shotFailed = misses.join('; ') + ' \u2014 attach '
+        + (misses.length > 1 ? 'those' : 'it') + ' to a follow-up suggestion';
       // Google sometimes answers the generic service ping without running
       // the action (9/1) — j.ok without an id means nothing was filed. Retry.
       let j = null;
@@ -4602,7 +4625,7 @@ function openSuggestBox() {
       if (!j || !j.ok || !j.id) throw new Error((j && j.error) || 'the Google bridge hiccuped — try again in a few seconds');
       msg.className = 'sgmsg ok';
       msg.textContent = '✓ Filed as ' + j.id + (shotFailed
-        ? ' — but it went in WITHOUT the picture: ' + shotFailed + '.'
+        ? (urls.length ? ` — ${urls.length} picture${urls.length > 1 ? 's' : ''} went in, but not all: ` : ' — but it went in WITHOUT the picture: ') + shotFailed + '.'
         : type === 'handbook'
           ? ' — thank you! Brigham or Karmel review handbook suggestions before anything changes; it moves to Live here once the handbook is updated.'
           : ' — thank you! You\u2019ll see it move to Live here when it ships.');
@@ -19596,8 +19619,7 @@ function admRequestsHTML() {
           ${REQ_STATES.map(st => `<option ${r.status === st ? 'selected' : ''}${hbLocked(r, st) ? ' disabled' : ''}>${st}</option>`).join('')}
         </select></div>
       <div class="admreqtext">${esc(r.text)}</div>
-      <div class="admreqmeta">${r.context ? esc(r.context) + ' · ' : ''}${r.screenshot
-        ? `<a href="${esc(r.screenshot)}" target="_blank" rel="noopener">📎 screenshot ↗</a>` : ''}</div>
+      <div class="admreqmeta">${r.context ? esc(r.context) + ' · ' : ''}${reqShotLinks(r)}</div>
       <div class="admreqbtns">
         <button class="rqcopy" data-id="${esc(r.id)}">📋 Copy for Claude</button>
         <button class="rqsmsbtn" data-id="${esc(r.id)}">💬 Text ${esc((r.who || '').split(' ')[0])}</button>
@@ -19807,7 +19829,7 @@ function renderAdmDash() {
   // app's App Requests page (Brigham 9/3)
   el.querySelectorAll('.rqcopy').forEach(b => b.onclick = async () => {
     const x = (ADMDASH.req || []).find(r => r.id === b.dataset.id); if (!x) return;
-    const brief = `App request ${x.id} — ${x.app || 'Store Map'} (${x.type || 'edit'}) from ${x.who}, ${String(x.date).slice(0, 10)}:\n"${x.text}"\nContext: ${x.context || '—'}${x.screenshot ? '\nScreenshot: ' + x.screenshot : ''}`;
+    const brief = `App request ${x.id} — ${x.app || 'Store Map'} (${x.type || 'edit'}) from ${x.who}, ${String(x.date).slice(0, 10)}:\n"${x.text}"\nContext: ${x.context || '—'}${reqShotBrief(x)}`;
     try { await navigator.clipboard.writeText(brief); b.textContent = '✓ copied'; }
     catch (e) { b.textContent = '✗ copy blocked'; }
     setTimeout(() => { b.textContent = '📋 Copy for Claude'; }, 1500);
