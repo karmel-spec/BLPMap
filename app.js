@@ -4981,9 +4981,11 @@ async function punchCore(action, p, phase, source, endAt, ackNote) {
       const left = punchDeadline - Date.now();
       if (left < 3000) break;
       PUNCH_TRY.n++;
+      const tB = Date.now(), myT = PT;
       const r = await bridgeFetch(BRIDGE_URL, {method: 'POST', redirect: 'follow',
         headers: {'content-type': 'text/plain;charset=utf-8'}, body: JSON.stringify(body)}, left);
       j = await r.json();
+      if (myT) { myT.bridge = Date.now() - tB; myT.boot = j && j.boot != null ? j.boot : null; }
       if (!(j && j.service && !j.error)) break;
       await new Promise(res => setTimeout(res, 1200 * (a + 1)));
     }
@@ -6376,8 +6378,25 @@ function punchOutcome(j) {
   if (j.error === 'geofence') return 'refused: ' + (j.awayMiles != null ? j.awayMiles + ' mi from store' : 'location');
   return 'failed: ' + String(j.error || 'unknown').slice(0, 110);
 }
-function punchLog(clock, action, t0, j, source) {
+/* where a punch's time goes (Mark 12/1 — slow punches were ~1.7 s of Google
+ * work and ~9.7 s of "everything else"): loc = the day punch's location fix,
+ * bridge = the bridge call's round trip, boot = the bridge's start-up, net =
+ * a tiny request to this site fired as the punch starts (the phone's
+ * connection right then). Round trip − Google − start-up − net ≈ time spent
+ * waiting in line at Google. One object per punch; a nested piano close
+ * inside a day-out gets its own. */
+let PT = null;
+function punchTimes() {
+  const t = {loc: null, bridge: null, boot: null, net: null, netP: null};
   try {
+    const n0 = performance.now();
+    t.netP = fetch('/data/cardphotos.json?ping=' + Date.now(), {cache: 'no-store'})
+      .then(r => r.text()).then(() => { t.net = Math.round(performance.now() - n0); }, () => {});
+  } catch (e) {}
+  return t;
+}
+function punchLog(clock, action, t0, j, source, T) {
+  const send = () => { try {
     const device = (window.innerWidth <= 760 || /iphone|android.*mobile|ipad/i.test(navigator.userAgent)) ? 'phone' : 'computer';
     const net = (navigator.connection && navigator.connection.effectiveType) || '';
     const app = ((document.querySelector('script[src*="app.js?v="]') || {}).src || '').replace(/.*v=/, '');
@@ -6385,8 +6404,12 @@ function punchLog(clock, action, t0, j, source) {
       headers: {'content-type': 'text/plain;charset=utf-8'},
       body: JSON.stringify({key: 'pianoman', who: clockName() || '', clock, action, ms: Date.now() - t0,
         googleMs: j && j.ms != null ? j.ms : null, tries: PUNCH_TRY.n, outcome: punchOutcome(j),
-        device, net, source: source || '', app, at: new Date(t0).toISOString()})}).catch(() => {});
-  } catch (e) { /* timing is best-effort */ }
+        device, net, source: source || '', app, at: new Date(t0).toISOString(),
+        locMs: T && T.loc, bridgeMs: T && T.bridge, bootMs: T && T.boot, netMs: T && T.net})}).catch(() => {});
+  } catch (e) { /* timing is best-effort */ } };
+  // the network ping usually finished long ago; a slow one is waited for (5 s max)
+  if (T && T.netP && T.net == null) Promise.race([T.netP, new Promise(r => setTimeout(r, 5000))]).then(send, send);
+  else send();
 }
 /* Backfill (Mark 11/11): before the log existed, each phone kept only its own
  * last 12 punch times (for the dashboard's "last punch took" line). Each
@@ -6419,18 +6442,20 @@ function punchBackfill() {
 })();
 async function dayPunch(action) {
   const t0 = Date.now(); PUNCH_TRY.n = 0;
+  const T = PT = punchTimes();
   let j;
   try { j = await dayPunchCore(action); return j; }
-  finally { punchLog('day', action, t0, j, 'dash'); }
+  finally { punchLog('day', action, t0, j, 'dash', T); PT = null; }
 }
 async function punch(action, p, phase, source, endAt, ackNote) {
   // a day clock-out can close the piano clock from inside dayPunch: keep the
   // day punch's try count intact around this nested one
-  const outer = PUNCH_TRY.n;
+  const outer = PUNCH_TRY.n, outerT = PT;
   const t0 = Date.now(); PUNCH_TRY.n = 0;
+  const T = PT = punchTimes();
   let j;
   try { j = await punchCore(action, p, phase, source, endAt, ackNote); return j; }
-  finally { punchLog('piano', action, t0, j, source || 'card'); PUNCH_TRY.n = outer; }
+  finally { punchLog('piano', action, t0, j, source || 'card', T); PUNCH_TRY.n = outer; PT = outerT; }
 }
 /* Did a day punch land although the phone got no reply? (Alex 11/10,
  * 111026martin06: Google recorded his clock-in in the first second, the reply
@@ -6454,7 +6479,9 @@ async function dayPunchCore(action) {
   const tDay = Date.now();
   const {pin, ok} = writeAuth();
   if (!ok) return {error: 'Sign in first — payroll hours are logged under your name.'};
+  const tGeo = Date.now();
   const geo = await punchGeo();
+  if (PT) PT.loc = Date.now() - tGeo;
   // Avery 9/15: two of three day clock-in taps "did nothing". Unlike the piano
   // punch, this path had no retry when the bridge answers its generic ping
   // instead of running the action, and a timeout was reported as "not
@@ -6472,6 +6499,7 @@ async function dayPunchCore(action) {
       const r = await fetchT(BRIDGE_URL, {method: 'POST', redirect: 'follow',
         headers: {'content-type': 'text/plain;charset=utf-8'}, body}, Math.min(a === 0 ? 10000 : 25000, left - 7000));   // first try 10 s (was 30): a lost reply is checked for sooner
       const jj = await r.json();
+      if (PT) { PT.bridge = Date.now() - t0; PT.boot = jj && jj.boot != null ? jj.boot : null; }
       if (jj && jj.service && !jj.error) {   // only the bridge's ping reply carries `service`
         lastErr = 'the bridge answered its ping instead of the punch';   // action never ran — try again
         await new Promise(res => setTimeout(res, 1200 * (a + 1)));
