@@ -1081,6 +1081,12 @@ tr.jcp td{border-top:2px solid #e3e6e9;padding-top:9px}
 .outon:hover{background:#246260}
 .mainton{background:#5d6b78}
 .mainton:hover{background:#4b5762}
+/* 🛠 Request a time fix (Mark 12/1): a full-width secondary button under the
+   clock buttons — was a small red text link. Outlined so it never competes
+   with the green / red clock in / out button above it */
+.cfixbtn{display:block;width:100%;margin:10px 0 2px;padding:11px 14px;font-family:inherit;font-weight:700;font-size:14px;line-height:1.2;
+  color:#9e2020;background:#fff;border:2px solid #9e2020;border-radius:10px;cursor:pointer}
+.cfixbtn:hover{background:#fbeeee}
 .paymsg.err{color:#9e2020;font-size:12.5px;margin:4px 0}
 
 /* clock adjustments */

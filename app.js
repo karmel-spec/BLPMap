@@ -16680,8 +16680,8 @@ function myClockHistory() {
     <h4>🕘 My clock history — ${esc(span)}</h4>
     ${histBar}
     <div class="dline"><b>${showPay ? fmtHM(totPay) + ' on the day clock' : ''}</b>${showPay && showTl ? ' · ' : ''}${showTl ? fmtHM(totTl) + ' on pianos' : ''} across ${keys.length} day${keys.length === 1 ? '' : 's'}.</div>
-    <div class="dline dim">Day-clock punches with your piano sessions under each day. Spot something wrong?
-      <a class="tact cfixlink2" href="#">🛠 Request a time fix</a></div>
+    <div class="dline dim">Day-clock punches with your piano sessions under each day. Spot something wrong?</div>
+    <button type="button" class="cfixbtn cfixlink2">🛠 Request a time fix</button>
     ${rows}
   </div>`;
 }
@@ -16712,8 +16712,9 @@ function renderDash() {
            : `<button class="paybtn payin">▶ Clock in for the day</button>`}
       <div class="paymsg"></div>
       ${lastPunchLine()}
-      <div class="dline"><a class="tact cfixlink" href="#">🛠 Request a time fix</a>
-        <span class="dim" style="font-size:11.5px">— forgot a punch, or a time is wrong (day clock or piano clock)</span></div>
+      <!-- a real button since 12/1 (Mark) — it was a small red text link -->
+      <button type="button" class="cfixbtn cfixlink">🛠 Request a time fix</button>
+      <div class="dline dim" style="font-size:11.5px;margin-top:2px">Forgot a punch, or a time is wrong (day clock or piano clock).</div>
       <div class="dline dim">Arrival-to-exit for payroll — separate from the per-piano ⏱ Work Clock.
         Punches note your location, so clock in at the store.</div>
     </div>`;
