@@ -813,17 +813,24 @@ function orderMarks(p, key) {
   const m = taskCellMarks(p, key, ['Ordered', 'Received']);
   return {ordered: m['Ordered'], received: m['Received'], rest: m.rest};
 }
+/* Decals (Mark 12/2): one dropdown that shows and KEEPS the current stage, like
+ * Plate / Keytops — no green status + date, no "set…" that snaps back. The
+ * Piano Log cell still carries each stage's date ("Ordered 8/27/26 · Received
+ * 9/3/26") for the Decals-to-order queue; the dates show only on hover. */
+const DECAL_STAGES = ['Ordered', 'Received', 'In Stock', 'Installed'];
+function decalStage(ms) {
+  if (ms['Not needed']) return 'Not needed';
+  for (let i = DECAL_STAGES.length - 1; i >= 0; i--) if (ms[DECAL_STAGES[i]]) return DECAL_STAGES[i];
+  return '';
+}
 function decalsRow(p) {
   const ms = taskCellMarks(p, 'decals', DECAL_MARKS);
-  const have = DECAL_MARKS.filter(n => ms[n]);
-  return `<div class="row phrow bassrow">Decals
-      <span class="decalcur">${have.length
-        ? have.map(n => `${n === 'Installed' ? '✅' : n === 'In Stock' ? '📥' : n === 'Received' ? '📬' : n === 'Not needed' ? '🚫' : '📦'} ${n}${ms[n] === '✓' ? '' : ' ' + esc(ms[n])}`).join(' · ')
-        : '<i class="mna">— not tracked —</i>'}</span>
+  const cur = decalStage(ms);
+  const dates = DECAL_MARKS.filter(n => ms[n] && ms[n] !== '✓').map(n => n + ' ' + ms[n]).join(' · ');
+  return `<div class="row phrow bassrow"${dates ? ` title="${esc(dates)}"` : ''}>Decals
       <select class="decalsel">
-        <option value="" selected>set…</option>
-        ${DECAL_MARKS.map(n => `<option value="${n}">${ms[n] ? '✕ clear ' : ''}${n}</option>`).join('')}
-        ${have.length ? '<option value="__clear__">clear all</option>' : ''}
+        <option value="" ${!cur ? 'selected' : ''}>— choose —</option>
+        ${DECAL_MARKS.map(n => `<option value="${n}" ${cur === n ? 'selected' : ''}>${n}</option>`).join('')}
       </select>
     </div><div class="bassmsg bassmsg-decals phmsg"></div>`;
 }
@@ -7850,16 +7857,17 @@ function wirePop(p) {
     dsel.onclick = ev => ev.stopPropagation();
     dsel.onchange = () => {
       const pick = dsel.value;
-      dsel.value = '';
-      if (!pick) return;
       popPinned = true;
       const ms = taskCellMarks(p, 'decals', DECAL_MARKS);
-      if (pick === '__clear__') DECAL_MARKS.forEach(n => { ms[n] = ''; });
-      else {
-        const today = new Date().toLocaleDateString('en-US',
-          {month: 'numeric', day: 'numeric', year: '2-digit', timeZone: 'America/Denver'});
-        ms[pick] = ms[pick] ? '' : today;          // toggle: stamp today / un-mark
-      }
+      if (pick === decalStage(ms)) return;
+      const today = new Date().toLocaleDateString('en-US',
+        {month: 'numeric', day: 'numeric', year: '2-digit', timeZone: 'America/Denver'});
+      // the picked stage is the current one: earlier stages keep their dates,
+      // later ones (moving back) and Not needed are cleared; blank clears all
+      const at = DECAL_STAGES.indexOf(pick);
+      DECAL_STAGES.forEach((n, i) => { if (!pick || pick === 'Not needed' || i > at) ms[n] = ''; });
+      if (pick !== 'Not needed') ms['Not needed'] = '';
+      if (pick && !ms[pick]) ms[pick] = today;
       saveTaskCell('decals', taskCellValue(ms, DECAL_MARKS));
     };
   }
