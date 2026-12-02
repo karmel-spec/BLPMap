@@ -14382,8 +14382,7 @@ function adjKnownNames() {
 // roster nicknames for people who clock in under another name (Melissa 11/24,
 // 112326terry21: "Ezzy Lopp" on the roster and "Ezaray Lopp" on her punches both
 // showed in the missed-punch list). Key = the roster name squashed (adjNameKey).
-// "Alisa Merrill" (her maiden name, still on the roster) → "Alisa Miller" (Mark 12/1)
-const ROSTER_NAME_ALIAS = {ezzylopp: 'Ezaray Lopp', alisamerrill: 'Alisa Miller'};
+const ROSTER_NAME_ALIAS = {ezzylopp: 'Ezaray Lopp'};   // Alisa Merrill → Miller retired 12/2: the roster now says Miller
 // the roster names reach the Time Clock even when the Team view was never
 // opened on this device (Melissa 10/28, 102826terry12: Joseph Larson, on the
 // roster but never clocked, wasn't in the name list) — one fetch, then the
@@ -17783,8 +17782,9 @@ const TB_HEADSHOTS = {
 // one person, two spellings: the team roster says "Alisa Merrill", her
 // imported Trello cards say "Alisa Miller" — the board showed two Alisas,
 // one empty. Alias them to a single board (Karmel 9/18).
-const TB_ALIAS = {'alisa merrill': 'alisa miller'};
-const TB_DISPLAY = {'alisa miller': 'Alisa Miller'};   // name shown on the face strip
+// Merrill → Miller retired 12/2 (Mark): the roster says "Alisa Miller" now and no card is under Merrill
+const TB_ALIAS = {};
+const TB_DISPLAY = {};   // name shown on the face strip
 const tbNorm = n => { const k = String(n || '').trim().toLowerCase().replace(/\s+/g, ' '); return TB_ALIAS[k] || k; };
 /* Hand-back (Mark 10/14, via Brigham): a card someone else sent you comes back
  * to THEM when you tap Done — into their ✅ BACK TO YOU column with a
