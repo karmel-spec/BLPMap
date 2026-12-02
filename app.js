@@ -834,22 +834,25 @@ function decalsRow(p) {
       </select>
     </div><div class="bassmsg bassmsg-decals phmsg"></div>`;
 }
+/* Bass strings (Mark 12/2): one dropdown that keeps its choice, like Decals and
+ * Keytops — — choose — / Ordered / Received / Not needed. The ORDER date stays
+ * beside it ("ordered 8/12/26 ✎", tap to fix it). Picking Ordered asks for the
+ * order date — required, no default. The cell keeps "Ordered 8/12/26 (Mark) ·
+ * Received 8/30/26 (Jacob)" for the bass-strings queue. */
+const BASS_MARKS = ['Ordered', 'Received', 'Not needed'];
+function bassStage(ms) { return ms['Not needed'] ? 'Not needed' : ms['Received'] ? 'Received' : ms['Ordered'] ? 'Ordered' : ''; }
 function orderChipsRow(p, key, label) {
   if (key === 'bass' && concOff(p, 'bass')) return `<div class="row phrow bassrow">${label} ${concOffSel(p)}</div>`;
-  const ms = taskCellMarks(p, key, ['Ordered', 'Received', 'Not needed']);
-  // set marks show date · who and open the editor (date + who are editable —
-  // parts often arrive before anyone marks them, and the marker isn't always
-  // the receiver — Brigham 8/28)
-  const chip = (k, ico) => ms[k]
-    ? `<button class="bassbtn on" data-task="${key}" data-k="${k}" title="tap to edit the date or who">
-        ${ico} ${k} ${esc(ms[k] === '✓' ? '' : ms[k])}${ms[k + 'By'] ? ' · ' + esc(ms[k + 'By']) : ''} ✎</button>`
-    : `<button class="bassbtn" data-task="${key}" data-k="${k}">${ico} ${k}</button>`;
-  // 🚫 Not needed (Mark 11/20): one tap, no date editor; tap again to clear
-  const nn = `<button class="bassbtn bassnn${ms['Not needed'] ? ' on' : ''}" data-task="${key}" data-k="Not needed"
-      title="${ms['Not needed'] ? 'tap to clear' : 'no new bass strings on this job'}">🚫 Not needed${ms['Not needed'] && ms['Not needed'] !== '✓' ? ' ' + esc(ms['Not needed']) : ''}</button>`;
-  return `<div class="row phrow bassrow">${label}${key === 'bass' ? concFlag(p, 'bass') : ''}
-      <span class="bassbtns">${chip('Ordered', '📦')}${chip('Received', '📬')}${nn}</span>
-    </div><div class="bassmsg bassmsg-${key} phmsg"></div>`;
+  const ms = taskCellMarks(p, key, BASS_MARKS);
+  const cur = bassStage(ms);
+  const od = ms['Ordered'] && ms['Ordered'] !== '✓' ? ms['Ordered'] : '';
+  const hover = BASS_MARKS.filter(n => ms[n]).map(n => n + (ms[n] === '✓' ? '' : ' ' + ms[n]) + (ms[n + 'By'] ? ' (' + ms[n + 'By'] + ')' : '')).join(' · ');
+  return `<div class="row phrow bassrow"${hover ? ` title="${esc(hover)}"` : ''}>${label}${key === 'bass' ? concFlag(p, 'bass') : ''}
+      <select class="basssel" data-task="${key}">
+        <option value="" ${!cur ? 'selected' : ''}>— choose —</option>
+        ${BASS_MARKS.map(n => `<option value="${n}" ${cur === n ? 'selected' : ''}>${n}</option>`).join('')}
+      </select>
+    </div>${od && cur !== 'Not needed' ? `<div class="ktplan"><a href="#" class="bassod" data-task="${key}" title="tap to fix the order date">↳ ordered ${esc(od)}${ms['OrderedBy'] ? ' by ' + esc(ms['OrderedBy']) : ''} ✎</a></div>` : ''}<div class="bassmsg bassmsg-${key} phmsg"></div>`;
 }
 async function loadTasks(p, pop) {
   const body = pop.querySelector('.taskbody');
@@ -7890,59 +7893,75 @@ function wirePop(p) {
       openPop(p.row, S.popAnchor, true);
     } catch (e) { msg.textContent = '✗ ' + e.message; }
   };
-  pop.querySelectorAll('.bassbtn').forEach(b => b.onclick = ev => {
-    ev.stopPropagation(); popPinned = true;
-    const key = b.dataset.task, k = b.dataset.k;
-    const msg = pop.querySelector('.bassmsg-' + key);
-    if (k === 'Not needed') {
-      const m3 = taskCellMarks(p, key, ['Ordered', 'Received', 'Not needed']);
-      m3['Not needed'] = m3['Not needed'] ? '' : new Date().toLocaleDateString('en-US',
-        {month: 'numeric', day: 'numeric', year: '2-digit', timeZone: 'America/Denver'});
-      bassSave(key, taskCellValue(m3, ['Ordered', 'Received', 'Not needed']), msg);
-      return;
-    }
-    const ms = taskCellMarks(p, key, ['Ordered', 'Received']);
-    // M/D/YY ↔ ISO for the date input
+  const bassToday = () => new Date().toLocaleDateString('en-US', {month: 'numeric', day: 'numeric', year: '2-digit', timeZone: 'America/Denver'});
+  const bassMe = (clockName() || '').split(/\s+/)[0];
+  // the order-date editor: date REQUIRED (blank until picked) + who ordered
+  const orderedEditor = (key, ms, msg, onCancel) => {
     const toIso = s => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(String(s || '').trim());
-      if (!m) return new Date().toLocaleDateString('sv-SE', {timeZone: 'America/Denver'});
-      return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0'); };
+      return m ? (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0') : ''; };
     const toShort = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
       return m ? (+m[2]) + '/' + (+m[3]) + '/' + m[1].slice(2) : iso; };
-    const me = (clockName() || '').split(/\s+/)[0];
-    const names = [...new Set([me, ...Object.keys(TB_HEADSHOTS).map(n =>
+    const names = [...new Set([bassMe, ...Object.keys(TB_HEADSHOTS).map(n =>
       n.split(' ')[0].replace(/^./, c => c.toUpperCase()))])].filter(Boolean).sort();
+    const was = ms['Ordered'] && ms['Ordered'] !== '✓' ? ms['Ordered'] : '';
     const ov2 = modalShell('bassmodal', `
       <span class="x">✕</span>
-      <h3>${k === 'Ordered' ? '📦' : '📬'} Bass strings — ${k.toLowerCase()}</h3>
+      <h3>📦 Bass strings — ordered</h3>
       <div class="cm-grid">
-        <div><label>Date ${k.toLowerCase()}</label><input type="date" class="bm-date" value="${esc(toIso(ms[k] === '✓' ? '' : ms[k]))}"></div>
-        <div><label>By whom</label><input class="bm-who" maxlength="20" list="bmNames" value="${esc(ms[k + 'By'] || me)}">
+        <div><label>Date ordered <b style="color:#9e2020">*</b></label><input type="date" class="bm-date" value="${esc(toIso(was))}" max="${new Date().toLocaleDateString('sv-SE', {timeZone: 'America/Denver'})}"></div>
+        <div><label>Ordered by</label><input class="bm-who" maxlength="20" list="bmNames" value="${esc(ms['OrderedBy'] || bassMe)}">
           <datalist id="bmNames">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
       </div>
-      <div class="rfbar" style="margin-top:12px">
-        <button class="ccfmyes bm-save">Save</button>
-        ${ms[k] ? '<button class="csvbtn bm-clear" style="background:none;border:1px solid #d3a0a0;color:#9e2020">✕ Clear</button>' : ''}
-      </div>`);
-    const build = () => {
-      // fold each mark's "(who)" back in so editing one never drops the other's
-      ['Ordered', 'Received'].forEach(n => {
-        if (ms[n] && ms[n] !== '✓' && ms[n + 'By'] && !ms[n].includes('(')) {
-          ms[n] += ' (' + ms[n + 'By'] + ')';
-        }
-      });
-      return taskCellValue(ms, ['Ordered', 'Received']);
-    };
-    const withBy = (dateShort, who) => dateShort + (who ? ' (' + who + ')' : '');
+      <div class="bm-err phmsg" style="color:#9e2020"></div>
+      <div class="rfbar" style="margin-top:12px"><button class="ccfmyes bm-save">Save</button></div>`);
+    let saved = false;
     ov2.querySelector('.bm-save').onclick = () => {
       const dIso = ov2.querySelector('.bm-date').value;
+      if (!dIso) { ov2.querySelector('.bm-err').textContent = 'Put in the date the strings were ordered.'; ov2.querySelector('.bm-date').focus(); return; }
       const who = ov2.querySelector('.bm-who').value.trim();
-      if (!dIso) { ov2.querySelector('.bm-date').focus(); return; }
-      ms[k] = withBy(toShort(dIso), who);
-      ov2.hidden = true;
-      bassSave(key, build(), msg);
+      ms['Ordered'] = toShort(dIso) + (who ? ' (' + who + ')' : '');
+      ms['OrderedBy'] = '';
+      saved = true; ov2.hidden = true;
+      bassSave(key, bassBuild(ms), msg);
     };
-    const bc = ov2.querySelector('.bm-clear');
-    if (bc) bc.onclick = () => { ms[k] = ''; ms[k + 'By'] = ''; ov2.hidden = true; bassSave(key, build(), msg); };
+    // closing without saving puts the dropdown back
+    const xb = ov2.querySelector('.x');
+    if (xb) xb.addEventListener('click', () => { if (!saved && onCancel) onCancel(); });
+    ov2.addEventListener('click', ev => { if (ev.target === ov2 && !saved && onCancel) onCancel(); });
+  };
+  // fold each mark's "(who)" back in so a save never drops it
+  const bassBuild = ms => {
+    BASS_MARKS.forEach(n => { if (ms[n] && ms[n] !== '✓' && ms[n + 'By'] && !ms[n].includes('(')) ms[n] += ' (' + ms[n + 'By'] + ')'; });
+    return taskCellValue(ms, BASS_MARKS);
+  };
+  pop.querySelectorAll('.basssel').forEach(sel => {
+    const key = sel.dataset.task, msg = pop.querySelector('.bassmsg-' + key);
+    sel.onclick = ev => ev.stopPropagation();
+    sel.onchange = () => {
+      popPinned = true;
+      const ms = taskCellMarks(p, key, BASS_MARKS);
+      const prev = bassStage(ms), pick = sel.value;
+      if (pick === prev) return;
+      if (!pick) { BASS_MARKS.forEach(n => { ms[n] = ''; ms[n + 'By'] = ''; }); bassSave(key, bassBuild(ms), msg); return; }
+      if (pick === 'Not needed') { ms['Received'] = ''; ms['ReceivedBy'] = ''; ms['Ordered'] = ''; ms['OrderedBy'] = ''; ms['Not needed'] = bassToday(); bassSave(key, bassBuild(ms), msg); return; }
+      ms['Not needed'] = '';
+      if (pick === 'Received') {
+        ms['Received'] = bassToday() + (bassMe ? ' (' + bassMe + ')' : ''); ms['ReceivedBy'] = '';
+        if (ms['Ordered']) { bassSave(key, bassBuild(ms), msg); return; }
+        // received with no order date on file: ask for it first
+        orderedEditor(key, ms, msg, () => { sel.value = prev; });
+        return;
+      }
+      // Ordered: moving back from Received keeps the order date; a new order needs one
+      ms['Received'] = ''; ms['ReceivedBy'] = '';
+      if (ms['Ordered'] && ms['Ordered'] !== '✓') { bassSave(key, bassBuild(ms), msg); return; }
+      orderedEditor(key, ms, msg, () => { sel.value = prev; });
+    };
+  });
+  pop.querySelectorAll('.bassod').forEach(a => a.onclick = ev => {
+    ev.preventDefault(); ev.stopPropagation(); popPinned = true;
+    const key = a.dataset.task;
+    orderedEditor(key, taskCellMarks(p, key, BASS_MARKS), pop.querySelector('.bassmsg-' + key));
   });
   // 🆕 temp-entry approve / reject (owners, Melissa, managers)
   const tempResolve = async approve => {

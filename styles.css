@@ -1401,6 +1401,8 @@ button.cfxapply:hover{border-color:#9e2020;color:#9e2020}
 .impmsg{font-size:11px;color:#ffd9d9}
 /* 🎼 bass string chips */
 .bassbtns{display:flex;gap:6px;flex-wrap:wrap}
+.bassod{color:inherit;text-decoration:none}
+.bassod:hover{text-decoration:underline}
 .bassbtn{border:1.5px solid #c9ced4;background:#fff;border-radius:999px;padding:4px 11px;
   font-size:11.5px;font-weight:700;color:#4a5259;cursor:pointer}
 .bassbtn.on{border-color:#2f7d4f;background:#eaf5ec;color:#2f7d4f}
