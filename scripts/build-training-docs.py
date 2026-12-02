@@ -18,7 +18,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "data", "training")
 GUIDE_DOC_ID = "1aq3oTa6pxr6AhquS7pbJakAY4q4iPc_nUJW4yLMXDOM"
 GUIDE_URL = f"https://docs.google.com/document/d/{GUIDE_DOC_ID}/export?format=html"
-BLPSHOP_DATA = os.path.expanduser("~/BLPShop/data")
+# the BLPShop checkout lives in ~/Projects on the shop Mac (12/2) — ~/BLPShop is the older spot
+BLPSHOP_DATA = next((d for d in (os.path.expanduser("~/BLPShop/data"), os.path.expanduser("~/Projects/BLPShop/data"))
+                     if os.path.isdir(d)), os.path.expanduser("~/BLPShop/data"))
 BLPSHOP_BASE = "https://blpshop.netlify.app/"
 
 
