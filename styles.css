@@ -2158,6 +2158,8 @@ tr.autorow td{background:#fffdf8}
 /* mini-QC waiting: pulsing yellow halo on the map + legend sample (Brigham 9/17) */
 .qcglow{fill:rgba(244,194,13,.38);stroke:#f4c20d;stroke-width:2.5;pointer-events:none;transform-box:fill-box;transform-origin:center;
   filter:drop-shadow(0 0 6px rgba(244,194,13,.95));animation:qcpulse 1.5s ease-in-out infinite}
+/* 🟩 the spot of the piano you're clocked into (Korban via Mark 12/2) */
+.myclockring{fill:rgba(46,125,79,.12);stroke:#2e7d4f;stroke-width:9;filter:drop-shadow(0 0 6px rgba(46,125,79,.6))}
 @keyframes qcpulse{0%,100%{transform:scale(1);opacity:.95}50%{transform:scale(1.45);opacity:.45}}
 .dot.qcdot{background:#f4c20d;box-shadow:0 0 0 3px rgba(244,194,13,.35),0 0 8px 2px rgba(244,194,13,.9);animation:qcdotpulse 1.5s ease-in-out infinite}
 @keyframes qcdotpulse{0%,100%{box-shadow:0 0 0 2px rgba(244,194,13,.3),0 0 6px 1px rgba(244,194,13,.8)}50%{box-shadow:0 0 0 5px rgba(244,194,13,.15),0 0 12px 4px rgba(244,194,13,1)}}

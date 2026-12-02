@@ -3977,12 +3977,19 @@ function renderMap() {
       }
     }
   }
+  // 🟩 the spot of the piano YOU are clocked into gets a green outline (Korban
+  // via Mark 12/2) — your own device only; it moves when you switch pianos
+  const myOn = CLOCK.open && CLOCK.open.serial && knownSerial(CLOCK.open.serial) ? String(CLOCK.open.serial) : '';
   for (const sl of f.slots) {
     const ps = S.bySlot.get(sl.id.toLowerCase()) || [];
     const hit = q && (sl.id.toLowerCase() === q || ps.some(p => matches(p, q)));
     const dim = q && !hit;
     s += `<rect x="${sl.x}" y="${sl.y}" width="${sl.w}" height="${sl.h}" rx="3"
           class="slot hit ${fillClass(sl.fill)} ${hit ? 'hl' : ''} ${dim ? 'dim' : ''}" data-slot="${esc(sl.id)}"/>`;
+    if (myOn && ps.some(p => p.active && String(p.serial) === myOn)) {
+      s += `<rect x="${sl.x - 3}" y="${sl.y - 3}" width="${sl.w + 6}" height="${sl.h + 6}" rx="6"
+            class="myclockring" pointer-events="none"><title>You're clocked in here</title></rect>`;
+    }
     const n = ps.length;
     const portrait = sl.h > sl.w * 1.25;
     const per = 27;                         // icon (20) + gap (7) at scale 1
@@ -4800,6 +4807,7 @@ async function fetchClock(fresh) {
       // (Jacob 9/8, request 090826mower12 — same failure Jake saw)
       try { renderClockChip(); } catch (eR) { console.warn('clock chip render', eR); }
       try { renderDock(); } catch (eR) { console.warn('dock render', eR); }
+      try { if (S.view === 'map') renderMap(); } catch (eR) { console.warn('map render', eR); }   // move the 🟩 spot outline
     }
   } catch (e) { /* offline — keep last */ }
 }
