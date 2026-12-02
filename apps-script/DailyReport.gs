@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-01.6';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-02.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -2100,6 +2100,17 @@ function doPost(e) {
       if (pn.ok) logAct_(who, 'Phase note', pn.summary || req.serial,
         String(req.phase || '') + ': ' + String(req.note || '').slice(0, 120));
       return json_(pn);
+    }
+    // 🎹 phase not advanced (Mark 12/2): the reason a tech gave at day clock-out for
+    // leaving today's finished calendar tuning in its phase. Activity Log only —
+    // nothing is written to the piano's row or card.
+    if (req.action === 'phaseskip') {
+      var psSer = String(req.serial || '').trim(), psWhy = String(req.reason || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!psSer || !psWhy) return json_({error: 'serial and reason required'});
+      var psName = String(req.summary || '').trim().slice(0, 80);
+      if (psName.indexOf(psSer) < 0) psName = psSer;   // the history view matches on the serial
+      logAct_(who, 'Phase not advanced', psName, String(req.phase || '').slice(0, 40) + ': ' + psWhy);
+      return json_({ok: true});
     }
     if (req.action === 'setbenchnote') {
       return json_(setBenchNote_(req, who));

@@ -2255,6 +2255,170 @@ function moverChecklist() {
     ov.querySelector('.mvchkfix').onclick = () => done(false);
   });
 }
+/* 🎹 tuning clock-out check (Mark 12/2): a 1st / 2nd Tuning on today's
+ * calendar whose piano is still sitting in that tuning phase at day clock-out
+ * gets a reminder to move the piano on. Shop-work tunings only — a showroom
+ * tuning is not a phase. The tech can still clock out, but only with a reason
+ * per piano, which lands in the piano's Activity Log (nothing on the card).
+ * A piano that is not IN the tuning phase is not listed — still in DHRT
+ * behind its mini-QC, or already moved on: nothing for the tuner to advance.
+ * Tunings carry no checklist and no mini-QC, so the only step is the move.
+ * The punch never waits on a calendar hiccup: no answer in 6 s falls back to
+ * the copy read earlier today, and with none the clock-out goes through. */
+const TUNE_OUT_TECHS = ['korban'];
+const TUNE_OUT_WHY = [
+  ['Did not get to this tuning today', 'No alcancé a afinarlo hoy'],
+  ['Tuned it, but it needs another pass before it moves on', 'Lo afiné, pero necesita otra pasada antes de avanzar'],
+  ['It needs a repair before it can move on', 'Necesita una reparación antes de avanzar'],
+];
+function tuneOutOn() {
+  const first = String(clockName() || '').trim().split(/\s+/)[0].toLowerCase();
+  return !!first && TUNE_OUT_TECHS.includes(first);
+}
+function tuneOutKeep(name, events) {
+  try {
+    const today = denverDay(new Date().toISOString());
+    const evs = (events || []).filter(e => e && !e.allDay && e.title && denverDay(e.start) === today)
+      .map(e => ({title: String(e.title), start: e.start, end: e.end}));
+    lsSet('blpTuneOutCal', JSON.stringify({day: today, name, evs}));
+  } catch (e) {}
+}
+async function tuneOutEvents() {
+  const name = clockName(), now = Date.now(), today = denverDay(new Date().toISOString());
+  try {
+    const j = await fetchT(BRIDGE_URL + '?fn=calevents&key=pianoman&cal=' + encodeURIComponent(name)
+      + '&from=' + encodeURIComponent(new Date(now - 18 * 3600000).toISOString())
+      + '&to=' + encodeURIComponent(new Date(now).toISOString()), {redirect: 'follow'}, 6000).then(r => r.json());
+    if (j && j.ok && Array.isArray(j.events)) { tuneOutKeep(name, j.events); return j.events; }
+  } catch (e) {}
+  try {
+    const c = JSON.parse(lsGet('blpTuneOutCal') || 'null');
+    if (c && c.day === today && c.name === name) return c.evs || [];
+  } catch (e) {}
+  return [];
+}
+function tuneOutAsked() {
+  try {
+    const c = JSON.parse(lsGet('blpTuneOutAsked') || 'null');
+    return c && c.day === denverDay(new Date().toISOString()) ? (c.keys || {}) : {};
+  } catch (e) { return {}; }
+}
+/* today's calendar → the pianos still in the tuning phase their block names */
+function tuneOutFromCal(events) {
+  const now = Date.now(), today = denverDay(new Date().toISOString());
+  const asked = tuneOutAsked();
+  const out = [], seen = {};
+  for (const e of (events || [])) {
+    const t = String((e && e.title) || '');
+    if (!t || e.allDay || /cancel/i.test(t) || denverDay(e.start) !== today || new Date(e.start).getTime() > now) continue;
+    // "Tuning: <piano> #<serial> — <tech>" (a Store Map tuning request) names no
+    // phase; "<Brand> <serial> - 1st Tuning" (the weekly plan) does
+    const isReq = /^\s*tuning\s*:/i.test(t);
+    const cut = t.lastIndexOf(' - ');
+    const m = !isReq && cut > 0 ? /^\s*(1st|2nd)\s+tuning\b/i.exec(t.slice(cut + 3)) : null;
+    if (!isReq && !m) continue;
+    for (const p of calTitlePianos(t)) {
+      const ph = String(p.phase || '').trim();
+      if (!/^(1st|2nd) tuning$/i.test(ph)) continue;
+      if (m && ph.toLowerCase() !== (m[1] + ' tuning').toLowerCase()) continue;
+      const k = p.serial + '|' + ph;
+      if (seen[k] || asked[k]) continue;
+      seen[k] = 1;
+      const next = qcNextPhase(p, ph);
+      if (!next) continue;
+      out.push({p, phase: ph, next, when: fmtT(e.start) + '–' + fmtT(e.end)});
+    }
+  }
+  return out;
+}
+function tuneOutLog(x, reason) {
+  try {
+    const {pin, ok} = writeAuth();
+    if (!ok) return;
+    fetch(BRIDGE_URL, {method: 'POST', redirect: 'follow',
+      headers: {'content-type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify({pin, action: 'phaseskip', serial: x.p.serial, summary: x.p.summary || '',
+        phase: x.phase, reason, row: x.p.row, ...authFields()})}).catch(() => {});
+  } catch (e) {}
+}
+/* opens the piano's card and starts the usual phase change on it */
+function tuneOutAdvance(x) {
+  if (S.view !== 'map') switchView('map');
+  renderMap();
+  focusPiano(x.p);
+  let n = 0;
+  const tm = setInterval(() => {
+    const pop = $('#pop');
+    const ready = pop && pop.querySelector('.phsel') && pop.querySelector('.phmsg')
+      && pop.textContent.includes(String(x.p.serial));
+    if (ready) { clearInterval(tm); if (x.p.phase === x.phase) setPhase(x.p, x.next, pop); }
+    else if (++n > 25) clearInterval(tm);
+  }, 120);
+}
+function tuneOutPrompt(list) {
+  return new Promise(resolve => {
+    document.querySelectorAll('.tnout').forEach(el => el.remove());
+    const ov = document.createElement('div');
+    ov.className = 'tagview mvchk tnout';
+    ov.innerHTML = `<div class="tvbox mvchkbox">
+      <div class="tvhead"><div><b>🎹 ${tr('Before you clock out…', 'Antes de registrar tu salida…')}</b>
+        <span>${tr('today’s tunings whose piano has not moved on', 'afinaciones de hoy cuyo piano no ha avanzado')}</span></div>
+        <span class="x mvchkx">✕</span></div>
+      <div class="mvchklist">${list.map((x, i) => `<div class="mvchkrow tnrow">
+          <span><b>${esc(daySugName(x.p))}</b>
+            <small>SER ${esc(x.p.serial)} · ${esc(x.when)} · ${tr('still in', 'sigue en')} <b>${esc(x.phase)}</b></small>
+            <button class="csvbtn tngo" data-i="${i}">${tr('Tuning done — move it to', 'Afinación lista — pasarlo a')} ${esc(x.next)} →</button>
+            <select class="tnwhy" data-i="${i}">
+              <option value="">${tr('…or pick why it stays in', '…o elige por qué se queda en')} ${esc(x.phase)}</option>
+              ${TUNE_OUT_WHY.map(w => `<option value="${esc(w[0])}">${esc(tr(w[0], w[1]))}</option>`).join('')}
+              <option value="other">${tr('Other — write it', 'Otra — escríbela')}</option>
+            </select>
+            <input class="tnother" data-i="${i}" maxlength="160" placeholder="${tr('why is it staying in this phase?', '¿por qué se queda en esta fase?')}" hidden>
+          </span></div>`).join('')}</div>
+      <div class="mvchkhint">${tr('Moving a piano on opens its card — confirm there, then tap <b>Clock out</b> again. To clock out without moving a piano, pick a reason for it.',
+        'Al avanzar un piano se abre su tarjeta — confirma ahí y toca <b>Salida</b> otra vez. Para salir sin avanzar un piano, elige un motivo.')}</div>
+      <button class="ccfmyes mvchkgo" disabled>■ ${tr('Clock out for the day', 'Salida del día')}</button>
+      <div class="ccfmbtns" style="margin-top:8px">
+        <button class="ccfmno mvchkfix">${tr('Not yet — go back', 'Todavía no — volver')}</button>
+      </div></div>`;
+    document.body.appendChild(ov);
+    const go = ov.querySelector('.mvchkgo');
+    const why = i => {
+      const v = ov.querySelector(`.tnwhy[data-i="${i}"]`).value;
+      return v === 'other' ? ov.querySelector(`.tnother[data-i="${i}"]`).value.trim() : v;
+    };
+    const sync = () => {
+      ov.querySelectorAll('.tnwhy').forEach(s => { ov.querySelector(`.tnother[data-i="${s.dataset.i}"]`).hidden = s.value !== 'other'; });
+      go.disabled = list.some((x, i) => why(i).length < 3);
+    };
+    ov.querySelectorAll('.tnwhy').forEach(s => s.onchange = sync);
+    ov.querySelectorAll('.tnother').forEach(s => s.oninput = sync);
+    sync();
+    const done = v => { ov.remove(); resolve(v); };
+    go.onclick = () => {
+      const asked = tuneOutAsked();
+      list.forEach((x, i) => { asked[x.p.serial + '|' + x.phase] = 1; tuneOutLog(x, why(i)); });
+      try { lsSet('blpTuneOutAsked', JSON.stringify({day: denverDay(new Date().toISOString()), keys: asked})); } catch (e) {}
+      done(true);
+    };
+    ov.querySelectorAll('.tngo').forEach(b => b.onclick = () => { const x = list[+b.dataset.i]; done(false); tuneOutAdvance(x); });
+    ov.querySelector('.mvchkx').onclick = () => done(false);
+    ov.querySelector('.mvchkfix').onclick = () => done(false);
+  });
+}
+/* true = go ahead with the day clock-out */
+async function tuneOutGate(btn) {
+  if (!tuneOutOn()) return true;
+  let list = [];
+  const label = btn ? btn.innerHTML : '';
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = tr('checking today’s tunings…', 'revisando las afinaciones de hoy…'); }
+    list = tuneOutFromCal(await tuneOutEvents());
+  } catch (e) { list = []; }
+  if (btn) { btn.disabled = false; btn.innerHTML = label; }
+  if (!list.length) return true;
+  return tuneOutPrompt(list);
+}
 // the piano a calendar move belongs to — same serial-in-title convention
 // the map's scheduled/in-transit colors use
 function moveEventPiano(e) {
@@ -17047,6 +17211,8 @@ function renderDash() {
     const dirPeek = pb.classList.contains('payin') ? 'in' : 'out';
     // movers verify today's calendar against the map before clocking out
     if (dirPeek === 'out' && await moverChecklistNeeded() && !(await moverChecklist())) return;
+    // 🎹 today's 1st / 2nd tunings still in their phase (Mark 12/2)
+    if (dirPeek === 'out' && !(await tuneOutGate(pb))) return;
     pb.disabled = true;
     const dir = dirPeek;
     pb.textContent = clockingText(dir);
@@ -20574,6 +20740,7 @@ function daySugPrep() {
       .then(r => r.json()).then(j => {
         const evs = j && j.ok && Array.isArray(j.events) ? j.events : [];
         DAYSUG.cal = {name, at: Date.now(), events: evs};
+        if (tuneOutOn()) tuneOutKeep(name, evs);   // the clock-out check's fallback copy (12/2)
         return evs;
       }).catch(() => []);
   const fresh = MYCLOCK.tl && MYCLOCK.forName === name && now - MYCLOCK.at < 300000 && MYCLOCK.at > 0;
@@ -20615,6 +20782,25 @@ function daySugFieldJob(ev) {
   const tuning = /GZ\/SC\/QB|tuning/i.test(t) || /PIANO TUNING/i.test(String(ev.description || ''));
   return ((tuning ? 'Field tuning: ' : 'Field appointment: ') + parts.join(': ')).slice(0, 80);
 }
+/* the pianos a calendar block's title names: "#<serial>" tokens, else the
+ * serial-looking words before the last " - " (shared with the clock-out check) */
+function calTitlePianos(title) {
+  const t = String(title || '');
+  const hashed = Array.from(t.matchAll(/#\s*([A-Za-z0-9-]+)/g)).map(m => m[1]);
+  const cut = t.lastIndexOf(' - ');
+  const head = cut > 0 ? t.slice(0, cut) : t;
+  const toks = hashed.length ? hashed : (head.match(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/g) || []);
+  const pianos = [];
+  for (const tok of toks) {
+    if (tok.length < 3 || !/\d/.test(tok)) continue;
+    const p = daySugPiano(tok);
+    if (!p || pianos.includes(p)) continue;
+    const mk = String(p.make || '').trim().split(/\s+/)[0].toLowerCase();
+    const sure = hashed.length || (mk && t.toLowerCase().includes(mk)) || tok.replace(/\D/g, '').length >= 5;
+    if (sure) pianos.push(p);
+  }
+  return pianos;
+}
 /* calendar events → the buttons, in calendar order */
 function daySugFromCal(events, tl) {
   const now = Date.now(), today = denverDay(new Date().toISOString());
@@ -20636,19 +20822,8 @@ function daySugFromCal(events, tl) {
       if (!seen['F|' + job]) { seen['F|' + job] = 1; out.push({kind: 'field', job, when}); }
       continue;
     }
-    const hashed = Array.from(t.matchAll(/#\s*([A-Za-z0-9-]+)/g)).map(m => m[1]);
     const cut = t.lastIndexOf(' - ');
-    const head = cut > 0 ? t.slice(0, cut) : t;
-    const toks = hashed.length ? hashed : (head.match(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*/g) || []);
-    const pianos = [];
-    for (const tok of toks) {
-      if (tok.length < 3 || !/\d/.test(tok)) continue;
-      const p = daySugPiano(tok);
-      if (!p || pianos.includes(p)) continue;
-      const mk = String(p.make || '').trim().split(/\s+/)[0].toLowerCase();
-      const sure = hashed.length || (mk && t.toLowerCase().includes(mk)) || tok.replace(/\D/g, '').length >= 5;
-      if (sure) pianos.push(p);
-    }
+    const pianos = calTitlePianos(t);
     if (!pianos.length) continue;
     const want = /^\s*tuning\s*:/i.test(t) ? 'Showroom Tuning'
       // " – Renner parts" / " – Abel hammers"… ride on CAP and DHRT titles since 12/1 (bridge Approve) — not part of the phase
@@ -20929,6 +21104,8 @@ function renderDayClockNav() {
   pb.onclick = async () => {
     const dir = pb.classList.contains('payin') ? 'in' : 'out';
     if (dir === 'out' && await moverChecklistNeeded() && !(await moverChecklist())) return;
+    // 🎹 today's 1st / 2nd tunings still in their phase (Mark 12/2)
+    if (dir === 'out' && !(await tuneOutGate(pb))) return;
     box.dataset.busy = '1';
     pb.disabled = true; pb.textContent = clockingText(dir);
     const slow = punchSlow(pb, dir);

@@ -1461,6 +1461,15 @@ button.cfxapply:hover{border-color:#9e2020;color:#9e2020}
 .mvchkgo{width:100%}
 .mvchkgo:disabled{opacity:.5;cursor:default}
 .mvchkx{cursor:pointer;font-size:18px;color:#9aa2ab}
+/* 🎹 tuning clock-out check (12/2) — same box, rows carry a button + a reason */
+.tnrow{cursor:default}
+.tnrow>span{flex:1;min-width:0}
+.tnrow small b{color:#4a5259}
+.tnrow .tngo{display:block;width:100%;margin:8px 0 6px;background:#2e7d4f;font-size:13px;padding:9px 10px}
+.tnrow select.tnwhy,.tnrow input.tnother{display:block;width:100%;height:auto;min-height:34px;margin-left:0;box-sizing:border-box;font-size:12.5px;padding:7px 8px;
+  border:1.5px solid #c9ced4;border-radius:8px;background:#fff;color:#2a2f35}
+.tnrow input.tnother{margin-top:6px}
+.tnrow input.tnother[hidden]{display:none}
 
 /* away tiles on the Team shop board — dashed blue-gray, not guilt-gray */
 .tmtile.away{border:1.5px dashed #7d93a8;background:#f4f7fa;color:#5b6b7a}
