@@ -2313,9 +2313,10 @@ function tuneOutFromCal(events) {
     if (!t || e.allDay || /cancel/i.test(t) || denverDay(e.start) !== today || new Date(e.start).getTime() > now) continue;
     // "Tuning: <piano> #<serial> — <tech>" (a Store Map tuning request) names no
     // phase; "<Brand> <serial> - 1st Tuning" (the weekly plan) does
-    const isReq = /^\s*tuning\s*:/i.test(t);
+    // (hand-typed ones drop the colon: "Tuning Hailun 121 … #328878", 12/2)
+    const isReq = /^\s*tuning\b/i.test(t);
     const cut = t.lastIndexOf(' - ');
-    const m = !isReq && cut > 0 ? /^\s*(1st|2nd)\s+tuning\b/i.exec(t.slice(cut + 3)) : null;
+    const m =!isReq && cut > 0 ? /^\s*(1st|2nd)\s+tuning\b/i.exec(t.slice(cut + 3)) : null;
     if (!isReq && !m) continue;
     for (const p of calTitlePianos(t)) {
       const ph = String(p.phase || '').trim();
