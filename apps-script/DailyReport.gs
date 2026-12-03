@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-03.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-03.5';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -647,6 +647,29 @@ function tunings_() {
  * the date passes). req: {serial, row?, techId?, techName?, repairs?,
  * notes?, dryrun?} — dryrun computes the slot without creating events.
  */
+/* Korban's SHOP-WORK tunings are titled by the phase (Mark 12/3):
+ * "1886 Conover Bros. Upright 4329 - 1st Tuning" — the summary up to its first
+ * " / ", the serial, and 1st / 2nd / Chip Tuning (plain "Tuning" when the card is
+ * in no tuning phase). Showroom tunings keep "Tuning: <summary> #<serial>".
+ * Every title reader handles both forms: tuningTitleIsFor_ / tuneKey_ (serial
+ * after the make, no "#"), the Store Map's calTitlePianos and Korban's clock-out
+ * check (which reads the phase after " - "), the Shop App's weekly-report check. */
+var TUNE_PHASE_RE_ = /^(chip|1st|2nd) tuning$/i;
+function tunePhaseOf_(sh, row) {
+  try {
+    var hdr = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0];
+    for (var c = 0; c < hdr.length; c++) {
+      if (String(hdr[c] || '').trim().toUpperCase() === 'CURRENT PHASE') return String(sh.getRange(row, c + 1).getValue() || '').trim();
+    }
+  } catch (e) {}
+  return '';
+}
+function shopTuneTitle_(summary, serial, phase) {
+  var ph = String(phase || '').trim();
+  var label = TUNE_PHASE_RE_.test(ph) ? ph.charAt(0).toUpperCase() + ph.slice(1).replace(/tuning$/i, 'Tuning') : 'Tuning';
+  var head = String(summary || 'piano').split(' / ')[0].replace(/\s+/g, ' ').trim();
+  return head + ' ' + serial + ' - ' + label;
+}
 function scheduleTuning_(req) {
   var tz = 'America/Denver';
   var techId = String(req.techId || TUNING_CAL).trim();
@@ -699,6 +722,13 @@ function scheduleTuning_(req) {
   var kOpt = {shopwork: /^(1st|2nd) tuning$/i.test(String(req.phase || '').trim())
     || (!!req.shopwork && !SALE_PH.test(String(req.phase || '').trim())), phase: String(req.phase || '')};
   var slot = techId === TUNING_CAL ? korbanSlot_(searchCal, tz, kOpt) : openGap_(searchCal, tz, techName);
+  // Korban's shop-work tuning: "<piano> <serial> - 1st Tuning" (Mark 12/3)
+  var shopTitle = '';
+  if (techId === TUNING_CAL && kOpt.shopwork) {
+    var tph = TUNE_PHASE_RE_.test(String(req.phase || '').trim()) ? String(req.phase).trim() : tunePhaseOf_(sh, found.row);
+    shopTitle = shopTuneTitle_(found.summary, req.serial, tph);
+    title = shopTitle;
+  }
   if (!slot) return {error: 'no open slot found on ' + techName + "'s calendar in the next 6 weeks"};
   var desc = 'Requested via BLP Store Map ('
     + Utilities.formatDate(new Date(), tz, 'MMM d, h:mm a') + ')'
@@ -716,7 +746,7 @@ function scheduleTuning_(req) {
     // first, and the technician is invited to it (it lands on their own
     // calendar as an invitation)
     // the map spot number rides in the event's location/address field
-    master.createEvent(title + ' — ' + techName, slot.start, slot.end,
+    master.createEvent(shopTitle || (title + ' — ' + techName), slot.start, slot.end,
       {description: desc, location: String(found.location || ''),
        guests: techId, sendInvites: true});
     try { CacheService.getScriptCache().remove('tunings3'); } catch (ig) {}
@@ -808,7 +838,9 @@ function placeTuning_(req, who) {
   var sh = pianoSheet_(SpreadsheetApp.openById(PIANO_LOG_ID));
   var found = findPiano_(sh, serial, req.row);
   if (found.error) return found;
-  var title = 'Tuning: ' + (found.summary || 'piano') + ' #' + serial + ' — Korban Greenhalgh';
+  var pph = tunePhaseOf_(sh, found.row);
+  var title = TUNE_PHASE_RE_.test(pph) ? shopTuneTitle_(found.summary, serial, pph)
+    : 'Tuning: ' + (found.summary || 'piano') + ' #' + serial + ' — Korban Greenhalgh';
   master.createEvent(title, s, e, {description: 'Placed by ' + String(who || '').replace(/\s*<.*$/, '') + ' via the Store Map'
       + (req.why ? ' — ' + String(req.why).slice(0, 200) : ''),
     location: String(found.location || ''), guests: TUNING_CAL, sendInvites: true});
@@ -1364,7 +1396,7 @@ function doPost(e) {
     if (req.action === 'setlastwork') return json_(setLastWork_(req, who));   // 112126terry20
     if (req.action === 'tune') {
       var t = scheduleTuning_(req);
-      if (t.scheduled && !t.already) logAct_(who, 'Tuning scheduled', t.summary || req.serial,
+      if (t.scheduled && !t.already && !t.dryrun) logAct_(who, 'Tuning scheduled', t.summary || req.serial,
         (t.date || '') + ' ' + (t.time || ''));
       return json_(t);
     }
