@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-03.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-03.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8435,40 +8435,14 @@ function planBlockOnCal_(b) {
   return !/^\s*field\b|\bfield\s*:/i.test(String(b[3] || ''));
 }
 
-/* Korban's buffing block text (Walter 10/19): the top two plate-screw jobs
- * (Curtis's priority order) and the top two visible-hardware jobs from the
- * live buffing list (salesapp2 buffing-list — the same list behind the
- * Monday text and the Shop Report), plus the tap link. Fetched once per
- * Approve; '' when the list is unreachable, and the plan note is used then. */
-var buffingDescCache_ = null;
-function buffingDesc_() {
-  if (buffingDescCache_ !== null) return buffingDescCache_;
-  buffingDescCache_ = '';
-  try {
-    var r = UrlFetchApp.fetch('https://blpsalesapp.netlify.app/.netlify/functions/buffing-list?key=pianoman', {muteHttpExceptions: true});
-    if (r.getResponseCode() !== 200) return '';
-    var d = JSON.parse(r.getContentText());
-    var open = function (xs) { return (xs || []).filter(function (x) { return !x.done; }); };
-    var plates = open(d.plates).slice(0, 2), hw = open(d.hardware).slice(0, 2);
-    // two separate lists, bulleted, a blank line between (Mark 10/19 — the
-    // numbered form read as one list of four)
-    var L = [];
-    if (plates.length) {
-      L.push('PLATE SCREWS (Curtis\'s order)');
-      plates.forEach(function (p) { L.push('\u2022 ' + (p.pianoText || p.serial)); });
-    }
-    if (hw.length) {
-      if (L.length) L.push('');
-      L.push('VISIBLE HARDWARE TO PREP');
-      hw.forEach(function (h) { L.push('\u2022 ' + (h.label || h.serial) + (h.finish ? ' \u2014 ' + h.finish : '')); });
-    }
-    if (!L.length) return '';
-    L.push('');
-    L.push('Full list / tap when done: https://blpstoremap.netlify.app/#report=buffing');
-    buffingDescCache_ = L.join('\n');
-  } catch (e) { buffingDescCache_ = ''; }
-  return buffingDescCache_;
-}
+/* Korban's buffing block text. Since Mark 12/3 the Store Map Hardware Queue is
+ * the ONE source of truth for his buffing work: the block no longer copies jobs
+ * from the list (10/19–12/3 it carried the top two plate screws and top two
+ * visible-hardware jobs), it just points him to the queue. Approve and the
+ * weekday-morning refresh both write this. */
+var BUFFING_BLOCK_TEXT = 'Work the Hardware Queue top to bottom \u2014 it is the one list for your buffing work:\n'
+  + 'https://blpstoremap.netlify.app/#report=buffing';
+function buffingDesc_() { return BUFFING_BLOCK_TEXT; }
 
 /* Calendar event description on Approve (Walter 9/25): the plan note is the
  * Planner's reasoning for Mark and Brigham ("MOVED per Brigham's note this
@@ -9049,18 +9023,11 @@ function applyScheduleLocked_(req) {
             plateHeld.push(Utilities.formatDate(d1, 'America/Denver', 'EEE h:mm a') + ' ' + evTitle.slice(0, 40) + ' (plate: ' + plateSt + ')');
             return;
           }
-          // Korban's Hardware Buffing Queue (Walter 10/19): the calendar text is
-          // the live buffing list — top two plate screws, top two visible
-          // hardware — not the Planner's guess at his jobs
+          // Korban's Hardware Buffing Queue: the calendar text only points to the
+          // Store Map Hardware Queue (Mark 12/3: the queue is the one source of
+          // truth — no job list, no plan deadlines; urgent work is pinned there)
           var cleanNote = calDescription_(b[4], plan.calNotes === 'cal-only');
-          if (/hardware buffing queue/i.test(evTitle)) {
-            var bd = buffingDesc_();
-            if (bd) {
-              // rule 10: a restring waiting on hardware keeps its deadline on the block
-              var dl = (cleanNote.match(/[^.\n]*\b(DEADLINE|READY BY)\b[^.\n]*\.?/gi) || []).map(function (x) { return x.trim(); });
-              cleanNote = bd + (dl.length ? '\n' + dl.join('\n') : '');
-            }
-          }
+          if (/hardware buffing queue/i.test(evTitle)) cleanNote = buffingDesc_();
           var saleLines = /hardware buffing queue/i.test(evTitle) ? [] : saleNotesFor_(evTitle).filter(function (l) {
             return cleanNote.toLowerCase().indexOf(l.toLowerCase().slice(0, 40)) < 0;   // not already in the plan note
           });
