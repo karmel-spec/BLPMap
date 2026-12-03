@@ -5422,7 +5422,7 @@ function qcQueueTable() {
   const canJudge = isOwner() || isTimelogAdmin();
   const pianoOf = s => (S.data.pianos || []).find(x => String(x.serial) === String(s));
   const first = n => String(n || '').split(/\s+/)[0];
-  const judged = r => Object.keys(r.verdicts || {}).length;
+  const judged = r => Object.keys(r.verdicts || {}).filter(k => k !== '_tech').length;
   const pending = QCQ.rows.filter(r => r.status === 'pending');
   const recent = QCQ.rows.filter(r => r.status !== 'pending')
     .sort((x, y) => String(y.updated || '').localeCompare(String(x.updated || ''))).slice(0, 25);
@@ -6094,13 +6094,19 @@ function qcNextPhase(p, phase) {
   const i = seq.indexOf(phase);
   return i >= 0 && i < seq.length - 1 ? seq[i + 1] : '';
 }
+// notes for the inspector with a mini-QC request (Mark 12/3: Garrett's damper
+// note on Conover 4329 had nowhere to go). Optional; it shows on the rail, goes
+// in the inspector's text, is saved to the card's Piano Notes, and on a DHRT pass
+// goes on the 1st Tuning the pass books.
+const QC_NOTE_BOX = cls => `<textarea class="cf-note ${cls}" rows="2" maxlength="300" style="margin:0 0 6px;width:100%"
+  placeholder="Notes for the inspector (optional) — anything they or the next tech should know"></textarea>`;
 function qcStepBtnHTML(p, phase, st) {
   if (!qcGated(phase)) return '';
   const nxt = qcNextPhase(p, phase);
   if (st && st.request && st.request.status !== 'rework') return `<div class="clqcbox ok">✓ Mini-QC already requested — the inspector has the link.</div>`;
   // after a 🔁 rework verdict the tech fixes it and asks again from the same step
   const again = st && st.request && st.request.status === 'rework';
-  return `<div class="clqcbox">${again ? '<div style="font-size:12px;color:#9a5b13;font-weight:700;margin-bottom:5px">🔁 The last mini-QC came back as rework — once it’s fixed, request it again:</div>' : ''}<button class="csvbtn clqcgo" style="background:#3a6ea5">📨 Request Mini-QC ${again ? 'again' : 'now'}${nxt ? ` <small style="font-weight:600;opacity:.85">(${esc(phase)} → ${esc(nxt)})</small>` : ''}</button>
+  return `<div class="clqcbox">${again ? '<div style="font-size:12px;color:#9a5b13;font-weight:700;margin-bottom:5px">🔁 The last mini-QC came back as rework — once it’s fixed, request it again:</div>' : ''}${QC_NOTE_BOX('clqcnote')}<button class="csvbtn clqcgo" style="background:#3a6ea5">📨 Request Mini-QC ${again ? 'again' : 'now'}${nxt ? ` <small style="font-weight:600;opacity:.85">(${esc(phase)} → ${esc(nxt)})</small>` : ''}</button>
     <span class="clqcmsg phmsg" style="display:block;margin-top:4px;font-size:12px"></span></div>`;
 }
 function wireQcStepBtn(root, p, phase, st, onDone) {
@@ -6113,8 +6119,10 @@ function wireQcStepBtn(root, p, phase, st, onDone) {
     if (!clockName()) { m.className = 'clqcmsg phmsg err'; m.textContent = 'Sign in first (☰ menu).'; return; }
     b.disabled = true; b.textContent = 'Requesting…';
     try {
-      const j = await requestMiniQc(p, nxt, phase);
+      const nb = root.querySelector('.clqcnote');
+      const j = await requestMiniQc(p, nxt, phase, nb ? nb.value : '');
       if (!j.ok) throw new Error(j.error || 'failed');
+      if (nb) nb.disabled = true;
       st.request = {status: 'pending'};
       m.className = 'clqcmsg phmsg ok';
       m.textContent = j.existing ? '✓ Already requested — the inspector has the link.' : '✓ Requested — the inspector just got a text with the inspection link.';
@@ -6124,11 +6132,23 @@ function wireQcStepBtn(root, p, phase, st, onDone) {
     } catch (e) { m.className = 'clqcmsg phmsg err'; m.textContent = '✗ ' + e.message; b.disabled = false; b.innerHTML = '📨 Request Mini-QC now'; }
   };
 }
-async function requestMiniQc(p, nextPhase, was) {
+async function requestMiniQc(p, nextPhase, was, note) {
+  note = String(note || '').trim().slice(0, 300);
   const r = await fetch(PHASEQC_URL, {method: 'POST', headers: {'content-type': 'application/json'},
     body: JSON.stringify({key: 'pianoman', op: 'request', serial: p.serial,
-      piano: p.summary || '', phase: was, next_phase: nextPhase, by: clockName()})});
-  return r.json();
+      piano: p.summary || '', phase: was, next_phase: nextPhase, by: clockName(), note})});
+  const j = await r.json();
+  // the note also goes on the card's Piano Notes ("12/3 Garrett Taylor: Mini-QC
+  // note (DHRT): …") — once, in the background (no retry: a repeat would add the
+  // line twice), so a slow bridge never holds up the request
+  if (j.ok && note) {
+    const wa = writeAuth();
+    if (wa.pin) fetch(BRIDGE_URL, {method: 'POST', redirect: 'follow', headers: {'content-type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify({pin: wa.pin, action: 'pianonote', serial: p.serial, row: p.row,
+        note: 'Mini-QC note (' + was + '): ' + note, ...authFields()})})
+      .then(x => x.json()).then(n => { if (n && n.line) p.pianoNotes = n.line + '\n' + (p.pianoNotes || ''); }).catch(() => {});
+  }
+  return j;
 }
 async function openQcRail(id) {
   const K = 'sb_publishable_MamcjSX0CHTdYlpKDWSkmQ_-nbuQ1z-';
@@ -6264,7 +6284,8 @@ async function openQcRail(id) {
     const v = live.verdicts || {};
     // miscellaneous items (Brigham 9/17): anything typed in the bottom row
     // becomes its own verdict line — judged verdicts plus ones still being noted
-    const extraKeys = [...new Set(Object.keys(v).filter(k => k !== '_note' && !items.some(it => it.text === k)).concat(miscItems))];
+    const extraKeys = [...new Set(Object.keys(v).filter(k => k !== '_note' && k !== '_tech' && !items.some(it => it.text === k)).concat(miscItems))];
+    const techNote = v._tech && v._tech.note ? v._tech : null;   // the tech's note with the request (Mark 12/3)
     const shown = items.map(it => ({section: it.section, text: it.text}))
       .concat(extraKeys.map(k => ({section: 'Miscellaneous', text: k})));
     const all = items.length && items.every(it => v[it.text] && v[it.text].verdict === 'pass')
@@ -6275,6 +6296,8 @@ async function openQcRail(id) {
       <h3>🔍 Mini-QC — ${esc(q.phase)}</h3>
       <div class="dssub">${esc(q.piano || 'Piano')} · <b>#${esc(q.serial)}</b>${p && p.location ? ` · spot ${esc(p.location)}` : ''} · requested by ${esc((q.requested_by || '').split(' ')[0])}
         ${settled ? ` · <b style="color:${live.status === 'passed' ? '#2f7d4f' : '#9e2020'}">${live.status.toUpperCase()}</b>` : ''}</div>
+      ${techNote ? `<div style="background:#fff4d6;border:1px solid #e0b53c;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px">
+        <b>📝 ${esc(String(techNote.by || q.requested_by || 'Tech').split(' ')[0])}'s note:</b> ${esc(techNote.note)}</div>` : ''}
       ${settled ? `<div class="qcwho-row"><b>🧑‍🔧 Inspected by:</b> ${esc(live.manager || '—')}</div>`
         : canJudge && !inspecting ? `<div class="qcstart">
             <div class="qcwho-row"><label for="qcWho">🧑‍🔧 Inspected by</label>
@@ -9158,7 +9181,8 @@ function openPhaseGateModal(p, phase, was, pop) {
     const qcBlock = ov.querySelector('.pg-qc');
     if (qcBlock) {
       qcBlock.innerHTML = `<b style="font-size:13px">🔍 This phase needs a manager mini-QC before it advances.</b>
-        <span style="font-size:12px;color:#6f6a63">A manager gets a text with the inspection link — 100% pass moves the piano to ${esc(phase)}; anything less comes back as a 🔁 Rework card.</span>`;
+        <span style="font-size:12px;color:#6f6a63">A manager gets a text with the inspection link — 100% pass moves the piano to ${esc(phase)}; anything less comes back as a 🔁 Rework card.</span>
+        <div style="margin-top:8px">${QC_NOTE_BOX('pg-qcreqnote')}</div>`;
       ov.querySelector('.pg-qcnote').remove();
       const noteEl = ov.querySelector('.pg-note'), routeEl = ov.querySelector('.pg-route');
       if (noteEl) noteEl.remove();
@@ -9166,7 +9190,8 @@ function openPhaseGateModal(p, phase, was, pop) {
       go.textContent = '📨 Request Mini-QC (' + esc(was) + ' → ' + esc(phase) + ')';
       go.onclick = async () => {
         go.disabled = true; go.textContent = 'Requesting…';
-        const j = await requestMiniQc(p, phase, was);
+        const rn = ov.querySelector('.pg-qcreqnote');
+        const j = await requestMiniQc(p, phase, was, rn ? rn.value : '');
         const pm = ov.querySelector('.pg-msg');
         if (j.ok) {
           pm.className = 'pg-msg phmsg ok';
