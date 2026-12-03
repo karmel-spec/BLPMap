@@ -6948,8 +6948,9 @@ function timeOffModal() {
   const today = new Date().toLocaleDateString('en-CA');
   ov.innerHTML = `<div class="dsheet"><button class="dsx">✕</button>
     <h3>🏖 Request time off</h3>
-    <div class="dssub">Goes to shop@ and texts Mark. Time off is unpaid — get it approved by your supervisor.</div>
-    <div class="rfbar"><span class="rfd">first day <input type="date" class="to-start" value="${today}"></span>
+    <div class="dssub to-sub">Goes to shop@ and texts Mark. Time off is unpaid — get it approved by your supervisor.</div>
+    <div class="to-editbar" hidden style="background:#fff4d6;border:2px solid #e0b53c;border-radius:10px;padding:10px 12px;margin:10px 0 4px;font-size:13.5px;line-height:1.45;color:#4a3b00"></div>
+    <div class="rfbar to-dates"><span class="rfd">first day <input type="date" class="to-start" value="${today}"></span>
       <span class="rfd">last day <input type="date" class="to-end" value="${today}"></span></div>
     <div class="rfbar"><input type="text" class="to-times" placeholder="times, if not the whole day (e.g. 8–noon)" style="flex:1"></div>
     <textarea class="cf-note to-note" rows="3" placeholder="optional notes"></textarea>
@@ -6996,9 +6997,29 @@ function timeOffModal() {
       ov.querySelector('.to-note').value = r.note || '';
       toBtn.textContent = 'Save changes';
       ov.querySelector('.to-editx').hidden = false;
-      ov.querySelector('h3').textContent = '🏖 Change your time off request';
+      ov.querySelector('h3').textContent = '✎ Editing your time off request';
       ov.querySelector('.to-msg').textContent = '';
-      ov.querySelector('.dsheet').scrollTop = 0;
+      // unmistakable edit mode (Mark 12/3: "I didn't realize the dates had
+      // populated"): a banner naming the request, the fields it filled in
+      // outlined, the request's own line marked, and the form brought into view
+      const was = toDay(r.start) + (r.end && r.end !== r.start ? ' → ' + toDay(r.end) : '') + (r.times ? ' · ' + r.times : '');
+      const bar = ov.querySelector('.to-editbar');
+      bar.hidden = false;
+      bar.innerHTML = `<b>✎ You are editing your request for ${esc(was)}.</b><br>Its dates, times and note are filled in below — change what you need, then tap <b>Save changes</b>. Nothing changes until you do.`;
+      ov.querySelector('.to-sub').hidden = true;
+      const hot = 'outline:2px solid #e0b53c;outline-offset:3px;border-radius:8px;background:#fffaf0';
+      ov.querySelector('.to-dates').style.cssText = hot + ';padding:6px';
+      ov.querySelector('.to-times').style.cssText = 'flex:1;' + hot;
+      ov.querySelector('.to-note').style.cssText = hot;
+      mineBox.querySelectorAll('.rfbar[data-row]').forEach(row => {
+        const on = +row.dataset.row === +r.row;
+        row.style.background = on ? '#fff4d6' : ''; row.style.borderRadius = on ? '8px' : ''; row.style.padding = on ? '6px 8px' : '';
+        const e2 = row.querySelector('.to-ed'); if (e2) { e2.textContent = on ? '✎ Editing above ↑' : '✎ Edit'; e2.disabled = on; }
+      });
+      const sheet = ov.querySelector('.dsheet');
+      sheet.scrollTop = 0; ov.scrollTop = 0;
+      try { ov.querySelector('h3').scrollIntoView({behavior: 'smooth', block: 'start'}); } catch (e) {}
+      try { toS.focus({preventScroll: true}); } catch (e) {}
     });
     mineBox.querySelectorAll('.to-wd').forEach(b => b.onclick = async () => {
       const r = myRows().find(x => +x.row === +b.dataset.row); if (!r || b.disabled) return;
@@ -7024,6 +7045,15 @@ function timeOffModal() {
     toBtn.textContent = 'Send request';
     ov.querySelector('.to-editx').hidden = true;
     ov.querySelector('h3').textContent = '🏖 Request time off';
+    ov.querySelector('.to-editbar').hidden = true;
+    ov.querySelector('.to-sub').hidden = false;
+    ov.querySelector('.to-dates').style.cssText = '';
+    ov.querySelector('.to-times').style.cssText = 'flex:1';
+    ov.querySelector('.to-note').style.cssText = '';
+    mineBox.querySelectorAll('.rfbar[data-row]').forEach(row => {
+      row.style.background = ''; row.style.padding = ''; row.style.borderRadius = '';
+      const e2 = row.querySelector('.to-ed'); if (e2) { e2.textContent = '✎ Edit'; e2.disabled = false; }
+    });
   };
   ov.querySelector('.to-editx').onclick = () => {
     stopEdit();
