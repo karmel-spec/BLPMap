@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-03.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-03.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -2095,6 +2095,13 @@ function doPost(e) {
       var rb = reimburseAdd_(req, who);
       if (rb.ok && !rb.duplicate) logAct_(who, 'Reimbursement request', rb.tech, rb.type + ' $' + rb.amount + (rb.note ? ' — ' + rb.note : ''));
       return json_(rb);
+    }
+    // a person's OWN request: edit while it waits, or withdraw it (Mark 12/3)
+    if (req.action === 'timeoffmine') {
+      var tom = timeOffMine_(req, who);
+      if (tom.ok && !tom.already && !tom.unchanged) logAct_(who, tom.withdrawn ? 'Time off withdrawn' : 'Time off request changed', tom.tech,
+        tom.withdrawn ? tom.span + (tom.wasApproved ? ' (was approved)' : '') : (tom.was + ' → ' + tom.span));
+      return json_(tom);
     }
     if (req.action === 'timeoff') {
       var toa = timeOffAdd_(req, who);
@@ -9824,7 +9831,7 @@ function buildShopManagerReport_(dayOffset) {
     var today0 = Utilities.formatDate(new Date(), tz0, 'yyyy-MM-dd');
     var week0 = Utilities.formatDate(new Date(Date.now() + 7 * 86400000), tz0, 'yyyy-MM-dd');
     R.timeOff = timeOffRows_().rows.filter(function (r) {
-      if (/denied|declined|rejected|cancel/i.test(r.status)) return false;
+      if (/denied|declined|rejected|cancel|withdrawn/i.test(r.status)) return false;
       var st = r.start || '', en = r.end || r.start || '';
       return st && st <= week0 && en >= today0;
     }).sort(function (a, b) { return (a.start + a.who) < (b.start + b.who) ? -1 : 1; });
@@ -12403,6 +12410,97 @@ function timeOffCalEvent_(tech, startYmd, endYmd, times, approver) {
   if (startYmd === endYmd) cal.createAllDayEvent(titleAll, day(startYmd), {description: desc});
   else cal.createAllDayEvent(titleAll, day(startYmd), endExcl, {description: desc});
   return {ok: true, title: titleAll, cal: calId};
+}
+/* A person's OWN time-off request (Mark 12/3): change it while it still waits
+ * on approval, or withdraw it — waiting or approved — without a manager.
+ *   {op:'edit', row, expectStart, start, end, times, note}   waiting requests only
+ *   {op:'withdraw', row, expectStart}                         waiting or approved, not yet past
+ * Own rows only: the signed-in name must be the row's Who, and the row must
+ * still start on expectStart, so a shifted sheet can never touch another row.
+ * Withdrawing an approved request takes its "<Name> out" block off the
+ * person's calendar; the status no longer starts with "approved", so the
+ * Planner, Approve and the day board stop counting it. The lane's manager
+ * (Mark, or Melissa for admins) gets one text for a withdrawal, and for an
+ * edit that changes the dates or times. Doing the same thing twice changes
+ * nothing and texts nobody — a retried request is safe. */
+function timeOffMine_(req, who) {
+  var tech = clockTech_(req);
+  if (!tech) return {error: 'sign in first — time off is filed under your name'};
+  var sh = timeOffSheet_(), row = Number(req.row) || 0;
+  if (row < 2 || row > sh.getLastRow()) return {error: 'no such request'};
+  var v = sh.getRange(row, 1, 1, 7).getValues()[0];
+  var d = function (x) { return (x instanceof Date)
+    ? Utilities.formatDate(x, 'America/Denver', 'yyyy-MM-dd') : String(x || '').slice(0, 10); };
+  if (!v[1] || String(v[1]).trim().toLowerCase() !== tech.toLowerCase()) return {error: 'that is not your request — close this and open it again'};
+  if (!req.expectStart || d(v[2]) !== String(req.expectStart)) return {error: 'that request changed — close this and open it again'};
+  var s0 = d(v[2]), e0 = d(v[3]) || s0;
+  var t0 = String(sh.getRange(row, 5).getDisplayValue() || v[4] || '').trim();
+  var status = String(v[6] || 'requested').trim() || 'requested';
+  var spanOf = function (a, b, t) { return (b && b !== a ? a + ' → ' + b : a) + (t ? ' (' + t + ')' : ''); };
+  var first = tech.split(/\s+/)[0];
+  var mgr = [roleSide_(tech) === 'admin' ? 'Melissa' : 'Mark Hales'];
+  var cache = CacheService.getScriptCache();
+  var textOnce = function (key, message) {   // one text per change per hour, whatever delivers it
+    var k = ('tomine:' + key).slice(0, 240), sent = false;
+    try { sent = !!cache.get(k); } catch (eC) {}
+    if (sent) return false;
+    try { notifyTeam_(mgr, message); cache.put(k, '1', 3600); return true; } catch (eN) { return false; }
+  };
+  if (req.op === 'withdraw') {
+    if (/^withdrawn/i.test(status)) return {ok: true, already: true, withdrawn: true, tech: tech, span: spanOf(s0, e0, t0), status: status};
+    var wasApproved = /^approved/i.test(status);
+    if (!wasApproved && status !== 'requested') return {error: 'this request is already closed (' + status + ')'};
+    var today = Utilities.formatDate(new Date(), 'America/Denver', 'yyyy-MM-dd');
+    if (wasApproved && e0 < today) return {error: 'that time off has already passed'};
+    var st = 'withdrawn by ' + first + ' ' + Utilities.formatDate(new Date(), 'America/Denver', 'M/d') + (wasApproved ? ' (was approved)' : '');
+    sh.getRange(row, 7).setValue(st);
+    var calRes = null;
+    if (wasApproved) {
+      try { calRes = timeOffCalRemove_(tech, s0, e0); } catch (eCal) { calRes = {error: String(eCal && eCal.message || eCal).slice(0, 120)}; }
+    }
+    var texted = textOnce(tech + '|' + s0 + '|' + e0 + '|withdraw',
+      '🏖 Time off WITHDRAWN — ' + tech + ': ' + spanOf(s0, e0, t0)
+        + (wasApproved ? '. It was approved — ' + first + ' is back on the schedule for those days.' : '. It was still waiting on approval.'));
+    return {ok: true, withdrawn: true, wasApproved: wasApproved, tech: tech, span: spanOf(s0, e0, t0), status: st, texted: texted, calendar: calRes};
+  }
+  if (req.op === 'edit') {
+    if (status !== 'requested') return {error: /^approved/i.test(status)
+      ? 'this one is already approved — withdraw it and send a new request' : 'this request is already closed (' + status + ')'};
+    var start = String(req.start || '').slice(0, 10), end = String(req.end || start).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return {error: 'pick a start date'};
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(end) || end < start) end = start;
+    var times = String(req.times || '').trim().slice(0, 120), note = String(req.note || '').slice(0, 500);
+    var sameWhen = start === s0 && end === e0 && times === t0;
+    if (sameWhen && note.trim() === String(v[5] || '').trim()) return {ok: true, unchanged: true, tech: tech, span: spanOf(s0, e0, t0)};
+    sh.getRange(row, 3, 1, 2).setValues([[start, end]]);
+    try { sh.getRange(row, 5).setNumberFormat('@').setValue(times); } catch (eTm) {}   // Times stays text ("8-10" is not Aug 10)
+    sh.getRange(row, 6).setValue(note);
+    var textedE = sameWhen ? false : textOnce(tech + '|' + s0 + '|' + e0 + '|' + t0 + '>' + start + '|' + end + '|' + times,
+      '🏖 Time off request CHANGED — ' + tech + ': was ' + spanOf(s0, e0, t0) + ', now ' + spanOf(start, end, times) + '. Still waiting on your approval.');
+    return {ok: true, tech: tech, was: spanOf(s0, e0, t0), span: spanOf(start, end, times), texted: textedE};
+  }
+  return {error: 'op must be edit or withdraw'};
+}
+/* Takes the "<Name> out" block(s) an approval made off the person's own
+ * calendar — only events whose note says they are that approved time off. */
+function timeOffCalRemove_(tech, startYmd, endYmd) {
+  var map = techCalMap_();
+  var key = String(tech || '').toLowerCase().trim(), firstKey = key.split(/\s+/)[0];
+  var calId = map[key] || map[firstKey];
+  if (!calId) return {skipped: 'no calendar for ' + tech + ' on the Tech Calendars tab'};
+  var cal = calById_(calId);
+  if (!cal) return {skipped: 'no access to ' + calId};
+  var firstName = String(tech).trim().split(/\s+/)[0].toLowerCase();
+  var from = new Date(startYmd + 'T00:00:00'), to = new Date(new Date(endYmd + 'T00:00:00').getTime() + 86400000);
+  var removed = [];
+  cal.getEvents(from, to).forEach(function (ev) {
+    var t = String(ev.getTitle() || ''), ds = String(ev.getDescription() || '');
+    if (ds.indexOf('Approved time off (' + startYmd) !== 0) return;
+    if (t.toLowerCase().indexOf(firstName + ' out') !== 0) return;
+    removed.push(t);
+    ev.deleteEvent();
+  });
+  return {ok: true, removed: removed};
 }
 /* Same people as the map's canApproveTimeOff(): owners, Mark, Melissa. */
 function timeOffApprover_(g) {

@@ -6953,10 +6953,85 @@ function timeOffModal() {
       <span class="rfd">last day <input type="date" class="to-end" value="${today}"></span></div>
     <div class="rfbar"><input type="text" class="to-times" placeholder="times, if not the whole day (e.g. 8–noon)" style="flex:1"></div>
     <textarea class="cf-note to-note" rows="3" placeholder="optional notes"></textarea>
-    <div class="rfbar"><button class="csvbtn to-send">Send request</button><span class="to-msg phmsg"></span></div>
+    <div class="rfbar"><button class="csvbtn to-send">Send request</button>
+      <button class="csvbtn to-editx" style="background:none;border:1px solid #cfc9bf;color:inherit" hidden>Cancel edit</button>
+      <span class="to-msg phmsg"></span></div>
+    <div class="to-mine"></div>
   </div>`;
   document.body.appendChild(ov);
   ov.querySelector('.dsx').onclick = () => ov.remove();
+  /* Your own requests (Mark 12/3): the form lists the signed-in person's
+   * time off that is still ahead. ✎ Edit reopens one that is still waiting on
+   * approval and saves over it; Withdraw takes back a waiting OR an approved
+   * one — no manager needed (bridge timeoffmine: own rows only; an approved
+   * one also loses its "<Name> out" calendar block, and the manager gets a text). */
+  let toEdit = null;
+  const mineBox = ov.querySelector('.to-mine');
+  const toDay = ymd => { const d = new Date(ymd + 'T12:00:00'); return isNaN(d) ? ymd : d.toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'}); };
+  const myRows = () => {
+    const me = String(clockName() || '').trim().toLowerCase();
+    return (TO.rows || []).filter(r => me && String(r.who || '').trim().toLowerCase() === me
+      && String(r.end || r.start || '') >= today
+      && (/^requested$/i.test(String(r.status || 'requested').trim()) || /^approved/i.test(String(r.status || ''))));
+  };
+  const drawMine = () => {
+    if (!ov.isConnected || !mineBox.isConnected) return;
+    const rows = myRows().sort((a, b) => String(a.start).localeCompare(String(b.start)));
+    if (TO.rows == null) { mineBox.innerHTML = '<div class="dssub" style="margin-top:14px">loading your requests…</div>'; return; }
+    mineBox.innerHTML = rows.length ? `<div style="margin-top:16px;border-top:1px solid #e3e0d9;padding-top:10px">
+        <b style="font-size:13px">Your time off</b>
+        ${rows.map(r => { const ok = /^approved/i.test(String(r.status || ''));
+          return `<div class="rfbar" style="gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap" data-row="${+r.row}">
+            <span style="flex:1;min-width:150px;font-size:13px"><b>${esc(toDay(r.start))}${r.end && r.end !== r.start ? ' → ' + esc(toDay(r.end)) : ''}</b>${r.times ? ' · ' + esc(r.times) : ''}
+              <small style="display:block;color:${ok ? '#2f7d4f' : '#8a6a00'};font-weight:700">${ok ? '✅ approved' : '⏳ waiting on approval'}</small></span>
+            ${ok ? '' : `<button class="csvbtn to-ed" data-row="${+r.row}" style="background:#3a6ea5">✎ Edit</button>`}
+            <button class="csvbtn to-wd" data-row="${+r.row}" style="background:#a5463a">Withdraw</button>
+          </div>`; }).join('')}
+        <span class="to-minemsg phmsg" style="display:block;margin-top:6px;font-size:12px"></span></div>` : '';
+    mineBox.querySelectorAll('.to-ed').forEach(b => b.onclick = () => {
+      const r = myRows().find(x => +x.row === +b.dataset.row); if (!r) return;
+      toEdit = r;
+      toS.value = r.start; toE.min = r.start; toE.value = r.end || r.start; toWas = toS.value;
+      ov.querySelector('.to-times').value = r.times || '';
+      ov.querySelector('.to-note').value = r.note || '';
+      toBtn.textContent = 'Save changes';
+      ov.querySelector('.to-editx').hidden = false;
+      ov.querySelector('h3').textContent = '🏖 Change your time off request';
+      ov.querySelector('.to-msg').textContent = '';
+      ov.querySelector('.dsheet').scrollTop = 0;
+    });
+    mineBox.querySelectorAll('.to-wd').forEach(b => b.onclick = async () => {
+      const r = myRows().find(x => +x.row === +b.dataset.row); if (!r || b.disabled) return;
+      const mm = mineBox.querySelector('.to-minemsg');
+      if (b.dataset.sure !== '1') {   // two taps — the first asks
+        b.dataset.sure = '1'; b.textContent = 'Tap again to withdraw';
+        setTimeout(() => { if (b.isConnected && !b.disabled) { b.dataset.sure = ''; b.textContent = 'Withdraw'; } }, 5000);
+        return;
+      }
+      b.disabled = true; b.textContent = 'Withdrawing…';
+      const j = await adjustPost({action: 'timeoffmine', op: 'withdraw', row: r.row, expectStart: r.start});
+      if (j.error) { b.disabled = false; b.dataset.sure = ''; b.textContent = 'Withdraw'; if (mm) { mm.className = 'to-minemsg phmsg err'; mm.textContent = '✗ ' + j.error; } return; }
+      if (toEdit && +toEdit.row === +r.row) stopEdit();
+      r.status = j.status || 'withdrawn';
+      drawMine();
+      const m2 = mineBox.querySelector('.to-minemsg') || ov.querySelector('.to-msg');
+      if (m2) { m2.className = (m2.classList.contains('to-msg') ? 'to-msg' : 'to-minemsg') + ' phmsg ok'; m2.textContent = '✓ Withdrawn' + (j.wasApproved ? ' — you are back on the schedule for those days.' : '.'); }
+      loadTimeOff();
+    });
+  };
+  const stopEdit = () => {
+    toEdit = null;
+    toBtn.textContent = 'Send request';
+    ov.querySelector('.to-editx').hidden = true;
+    ov.querySelector('h3').textContent = '🏖 Request time off';
+  };
+  ov.querySelector('.to-editx').onclick = () => {
+    stopEdit();
+    toS.value = today; toE.min = today; toE.value = today; toWas = today;
+    ov.querySelector('.to-times').value = ''; ov.querySelector('.to-note').value = '';
+    ov.querySelector('.to-msg').textContent = '';
+  };
+  (TO.rows == null || Date.now() - TO.at > 60000 ? loadTimeOff() : Promise.resolve()).then(drawMine);
   // last day follows the first day (Mark 10/21, app request 102126hales60):
   // picking a first day moves the last day to match, unless a LATER last day
   // was already chosen on purpose; the last day can't be set before the first
@@ -6974,7 +7049,20 @@ function timeOffModal() {
     const v = c => ov.querySelector(c).value.trim();
     const msg = ov.querySelector('.to-msg');
     if (!v('.to-start')) { msg.textContent = 'pick the first day'; return false; }
-    msg.textContent = 'sending…';
+    msg.textContent = toEdit ? 'saving…' : 'sending…';
+    if (toEdit) {   // ✎ saving over a request that is still waiting (12/3)
+      const je = await adjustPost({action: 'timeoffmine', op: 'edit', row: toEdit.row, expectStart: toEdit.start,
+        start: v('.to-start'), end: v('.to-end') || v('.to-start'), times: v('.to-times'), note: v('.to-note')});
+      if (je.error) { msg.textContent = je.error; return false; }
+      TO.rows = null;
+      ov.querySelector('.dsheet').innerHTML = '<h3>✅ Request updated</h3><div class="dssub">'
+        + (je.unchanged ? 'Nothing was different — your request stays as it was.'
+          : je.texted ? 'Your request has the new details and your manager got a text about the change.'
+          : 'Your request has the new details.') + '</div>';
+      setTimeout(() => ov.remove(), 2600);
+      loadTimeOff();
+      return true;
+    }
     const j = await adjustPost({action: 'timeoff', start: v('.to-start'),
       end: v('.to-end') || v('.to-start'), times: v('.to-times'), note: v('.to-note')});
     if (j.error) { msg.textContent = j.error; return false; }
