@@ -22188,7 +22188,9 @@ async function renderBuffing(force) {
       ${p.done ? `<span class="bufok">✓ ${who(p.done)} <button class="bufundo" data-k="${k}" ${busy ? 'disabled' : ''}>undo</button></span>`
                : `<button class="bufgo" data-k="${k}" data-op="screws" ${busy ? 'disabled' : ''}>${busy ? '…' : 'Screws done'}</button>`}</div>`;
   };
-  const pill = h => h.kind === 'ship' ? `<span class="bufpill bufship">${esc(h.finish)}</span>`
+  // a piano pinned by hand (Mark 12/3: Steinway 189150, casters only) shows its note
+  const pill = h => h.pinned ? `<span class="bufpill" style="background:#fde8e8;color:#9e2020">⭐ ${esc(h.note || 'buff only')}</span>`
+    : h.kind === 'ship' ? `<span class="bufpill bufship">${esc(h.finish)}</span>`
     : h.kind === 'buff' ? `<span class="bufpill">${h.refurb ? 'Refurb · buff only, no electroplating' : 'No plating · buff only'}</span>` : '<span class="bufpill bufunset">Finish not set</span>';
   const hwRow = (h, i) => {
     const k = 'h' + i, busy = BUF.busy.has(k);
@@ -22196,6 +22198,7 @@ async function renderBuffing(force) {
     return `<div class="bufrow${h.done ? ' bufdone' : ''}">
       <div class="buft"><div class="bufl"><a href="#piano=${encodeURIComponent(h.serial)}" class="bufpiano">${esc(h.label)}</a> ${pill(h)}</div>
         ${h.kind === 'unset' ? '<div class="bufs">set the plating finish on the card first</div>' : ''}
+        ${h.pinned ? `<div class="bufs" style="color:#9e2020;font-weight:700">⭐ Top priority${h.addedBy ? ' — added by ' + who(h.addedBy) : ''} · ${esc(h.phase || '')}</div>` : ''}
         ${BUF.err[k] ? `<div class="bufs buferr">✗ ${esc(BUF.err[k])}</div>` : ''}</div>
       ${h.done ? `<span class="bufok">✓ ${esc(h.done)} <button class="bufundo" data-k="${k}" ${busy ? 'disabled' : ''}>undo</button></span>`
         : `<span class="bufbtns">${main ? `<button class="bufgo" data-k="${k}" data-op="${main[0]}" ${busy ? 'disabled' : ''}>${busy ? '…' : main[1]}</button>` : ''}
