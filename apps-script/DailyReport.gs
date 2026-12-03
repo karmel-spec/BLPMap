@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-02.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-03.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -690,7 +690,7 @@ function scheduleTuning_(req) {
     } catch (eX) { /* calendar read hiccup — book as before */ }
   }
   // Korban: showroom pianos → his 8:00 (Fri 8:45) slot; shopwork → 9:30 (Fri 10:15),
-  // Thu/Fri 9:30 only for a 1st Tuning (DHRT finished) until Wed 6 PM (Mark 11/12)
+  // Thu/Fri 9:30 only for a 1st Tuning (DHRT finished) until 6 PM the day before (Mark 11/12, 12/3)
   // a piano in a sale phase is a showroom piano whatever its section (spec pianos
   // For Sale in CURRENT SHOPWORK (SPEC) — Baldwin 37230, M&H 19407; Mark 11/12)
   var SALE_PH = /^(for sale|sale pending|sold|delivered|post sale qc)$/i;
@@ -850,8 +850,10 @@ function deleteTuning_(req) {
  *   FIRST  (8:00; Fridays 8:45) = showroom — Store Map requests for showroom pianos
  *   SECOND (9:30; Fridays 10:15) = a SHOPWORK piano's 1st or 2nd tuning
  * Thursday and Friday SECOND slots are held for pianos that finish DHRT that
- * week (phase 1st Tuning); after Wednesday 6:00 PM they're released to showroom
- * tunings (heldReleased_ / fillHeldTunings_). Chip tunings belong to the DHRT
+ * week (phase 1st Tuning). Each is released to showroom tunings at 6:00 PM the
+ * day before — Thursday's on Wednesday, Friday's on Thursday (Mark 12/3; both
+ * went Wednesday before) — heldReleased_ / fillHeldTunings_. A DHRT mini-QC
+ * that passes books the 1st Tuning itself (setphase). Chip tunings belong to the DHRT
  * technician, never Korban's slots. Fridays start later for shop tidying 8:15. */
 var TUNING_SLOTS_FRI = [8.75, 10.25];
 function korbanSlotTimes_(dow) { return dow === 5 ? TUNING_SLOTS_FRI : TUNING_SLOTS; }
@@ -859,11 +861,11 @@ function slotStart_(y, h) {
   var hh = Math.floor(h), mm = Math.round((h % 1) * 60);
   return new Date(y + 'T' + ('0' + hh).slice(-2) + ':' + ('0' + mm).slice(-2) + ':00');
 }
-// has Wednesday 6:00 PM of the week holding y (a Thu/Fri date) passed?
+// has 6:00 PM of the day before y (a Thu/Fri date) passed? Thursday's slot is
+// released Wednesday 6 PM, Friday's Thursday 6 PM (Mark 12/3)
 function heldReleased_(y, tz, now) {
   var d = new Date(y + 'T12:00:00');
-  var dow = Number(Utilities.formatDate(d, tz, 'u'));
-  var wy = Utilities.formatDate(new Date(d.getTime() - (dow - 3) * 86400000), tz, 'yyyy-MM-dd');
+  var wy = Utilities.formatDate(new Date(d.getTime() - 86400000), tz, 'yyyy-MM-dd');
   return (now || new Date()) >= new Date(wy + 'T18:00:00');
 }
 // which slot indexes a request may take that day
@@ -901,25 +903,31 @@ function korbanSlot_(cal, tz, opt) {
   return null;
 }
 
-/* Wednesday 6 PM (Mark 11/12): this week's Thursday 9:30 and Friday 10:15 were
- * held for pianos finishing DHRT. Any still open now go to showroom tunings:
+/* 6 PM the day before (Mark 11/12; split 12/3): Thursday 9:30 and Friday 10:15
+ * are held for pianos finishing DHRT. Wednesday 6 PM releases Thursday's slot,
+ * Thursday 6 PM releases Friday's. A slot still open then goes to showroom tunings:
  * first the next showroom tunings already booked from Store Map requests
  * (Matthew's walkthrough) on a later date move up, earliest first; then the
  * Tuning Queue (Showroom Tuning Check "Needs tuning", unbooked). Anything left
  * stays open, and a Store Map showroom request can take it from now on. Runs from lateClockNudge on
- * Wednesdays; action 'fillheldtunings' {dryrun, force} runs it by hand. */
+ * Wednesdays and Thursdays; action 'fillheldtunings' {dryrun, force} runs it by hand
+ * (force = whichever of this week's two slots is already past its release time). */
 function fillHeldTunings_(req) {
   req = req || {};
   var tz = 'America/Denver', now = new Date();
   var dow = Number(Utilities.formatDate(now, tz, 'u'));
-  if (!req.force && !(dow === 3 && Number(Utilities.formatDate(now, tz, 'H')) >= 18))
-    return {ok: true, skipped: 'only Wednesday after 6 PM (force:true to run anyway)'};
+  if (!req.force && !((dow === 3 || dow === 4) && Number(Utilities.formatDate(now, tz, 'H')) >= 18))
+    return {ok: true, skipped: 'only Wednesday or Thursday after 6 PM (force:true to run anyway)'};
+  // the rule's name in event notes and the log
+  var ruleDay = dow === 4 ? 'Thursday' : 'Wednesday';
   var master = calById_(MASTER_TUNING_CAL);
   var kcal = calById_(TUNING_CAL) || master;
   if (!master) return {error: 'the master tuning calendar is not reachable'};
   var slots = [];
   [4, 5].forEach(function (td) {
     var y = Utilities.formatDate(new Date(now.getTime() + ((td - dow + 7) % 7) * 86400000), tz, 'yyyy-MM-dd');
+    // only a slot whose own release time has passed (Wednesday evening: Thursday's only)
+    if (!heldReleased_(y, tz, now) || new Date(y + 'T12:00:00') < now) return;
     var evs = kcal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'));
     var start = slotStart_(y, korbanSlotTimes_(td)[1]);
     var end = new Date(start.getTime() + TUNING_MINUTES * 60000);
@@ -976,7 +984,7 @@ function fillHeldTunings_(req) {
         mv.setTime(s2.start, s2.end);
         var mvSer = /#\s*([A-Za-z0-9-]+)\s*—\s*Korban/i.exec(mv.getTitle() || '');
         if (mvSer) tuneLocSync_(mv, mvSer[1]);
-        try { mv.setDescription((mv.getDescription() || '') + '\n\nMoved up from ' + was + ' by the Wednesday 6 PM rule — no piano finished DHRT for this held slot (Mark 11/12).'); } catch (eS) {}
+        try { mv.setDescription((mv.getDescription() || '') + '\n\nMoved up from ' + was + ' by the ' + ruleDay + ' 6 PM rule — no piano finished DHRT for this held slot (Mark 11/12).'); } catch (eS) {}
       }
       moved.push({date: s2.date, time: s2.time, title: mv.getTitle(), was: was});
     }
@@ -997,7 +1005,7 @@ function fillHeldTunings_(req) {
       if (!q) break;
       var s3 = rest[k];
       var title = 'Tuning: ' + (q.piano || 'piano') + ' #' + q.serial + ' — Korban Greenhalgh';
-      var desc = 'Booked by the Wednesday 6 PM rule: no piano finished DHRT for this held slot, so it went to the next showroom tuning on the Tuning Queue (Mark 11/12)'
+      var desc = 'Booked by the ' + ruleDay + ' 6 PM rule: no piano finished DHRT for this held slot, so it went to the next showroom tuning on the Tuning Queue (Mark 11/12)'
         + '\nAssigned to: Korban Greenhalgh'
         + (q.asap ? '\n⚡ Marked ASAP on the Showroom Tuning Check' : '')
         + (q.note ? '\n\nShowroom Tuning Check note:\n' + q.note : '')
@@ -1009,8 +1017,8 @@ function fillHeldTunings_(req) {
     }
     if ((booked.length || moved.length) && !req.dryrun) {
       try { CacheService.getScriptCache().remove('tunings3'); } catch (ig) {}
-      moved.forEach(function (m2) { logAct_('Store Map (Wednesday 6 PM tuning rule)', 'Tuning moved up', m2.title.replace(/^Tuning:\s*/, '').replace(/\s*—.*$/, ''), m2.was + ' → ' + m2.date + ' ' + m2.time + ' (held DHRT slot released)'); });
-      booked.forEach(function (b) { logAct_('Store Map (Wednesday 6 PM tuning rule)', 'Tuning scheduled', b.piano || b.serial, b.date + ' ' + b.time + ' — held DHRT slot released to the Tuning Queue'); });
+      moved.forEach(function (m2) { logAct_('Store Map (' + ruleDay + ' 6 PM tuning rule)', 'Tuning moved up', m2.title.replace(/^Tuning:\s*/, '').replace(/\s*—.*$/, ''), m2.was + ' → ' + m2.date + ' ' + m2.time + ' (held DHRT slot released)'); });
+      booked.forEach(function (b) { logAct_('Store Map (' + ruleDay + ' 6 PM tuning rule)', 'Tuning scheduled', b.piano || b.serial, b.date + ' ' + b.time + ' — held DHRT slot released to the Tuning Queue'); });
     }
   }
   return {ok: true, dryrun: !!req.dryrun, queueLength: queueLen, queueError: qErr || undefined,
@@ -1394,6 +1402,22 @@ function doPost(e) {
           ph.ownerUpdate = ou;
           if (/^queued/.test(ou)) logAct_(who, 'Owner update drafted', ph.summary || req.serial, prevPh + ' → ' + ph.phase + ' (' + ou + ')');
         } catch (eO) {}
+      }
+      // 🎹 mini-QC passed into 1st Tuning → the tuning books itself (Mark 12/3): a
+      // piano goes in Korban's queue only once its DHRT mini-QC has passed, and
+      // then takes his next open SECOND slot — the held Thursday / Friday one
+      // while it is still open. scheduleTuning_ hands back an existing tuning for
+      // the serial instead of booking again, so a repeated pass cannot double-book.
+      if (ph.ok && req.miniQcPassed && /^1st tuning$/i.test(String(ph.phase || '').trim())
+          && String(ph.previous || '') !== String(ph.phase || '')) {
+        try {
+          var at = scheduleTuning_({serial: req.serial, row: ph.row, phase: '1st Tuning', shopwork: true,
+            notes: 'Booked automatically when the ' + (String(ph.previous || '').trim() || 'phase') + ' mini-QC passed'
+              + (req.qcManager ? ' (' + String(req.qcManager) + ')' : '') + '.'});
+          ph.autoTuning = at.error ? ('not booked: ' + at.error) : ((at.already ? 'already booked ' : 'booked ') + (at.date || '') + ' ' + (at.time || ''));
+          if (at.scheduled && !at.already) logAct_('Store Map (mini-QC passed)', 'Tuning scheduled', at.summary || req.serial,
+            (at.date || '') + ' ' + (at.time || '') + ' — 1st Tuning, booked when the ' + (String(ph.previous || '').trim() || 'phase') + ' mini-QC passed');
+        } catch (eAT) { ph.autoTuning = 'not booked: ' + String(eAT).slice(0, 120); }
       }
       return json_(ph);
     }
@@ -11807,9 +11831,11 @@ function lateClockNudge(e) {
   var dow = Number(Utilities.formatDate(now, 'America/Denver', 'u'));
   if (dow > 6 && !dry) return;                       // Sundays stay quiet
   var hour = Number(Utilities.formatDate(now, 'America/Denver', 'H'));
-  // Wednesday 6 PM: release Korban's held Thu/Fri DHRT tuning slots (Mark 11/12) —
-  // rides this daily 6 PM trigger, once per Wednesday
-  if (!dry && dow === 3 && hour >= 18) {
+  // 6 PM: release Korban's held DHRT tuning slot for TOMORROW — Wednesday for
+  // Thursday's, Thursday for Friday's (Mark 11/12, split 12/3) — rides this daily
+  // 6 PM trigger, once per day (the date stamp is set before the run, so a
+  // second pass that evening can never book twice)
+  if (!dry && (dow === 3 || dow === 4) && hour >= 18) {
     try {
       var hp = PropertiesService.getScriptProperties(), hk = Utilities.formatDate(now, 'America/Denver', 'yyyy-MM-dd');
       if (hp.getProperty('heldTuningsRun') !== hk) {
