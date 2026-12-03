@@ -2407,6 +2407,54 @@ function tuneOutPrompt(list) {
     ov.querySelector('.mvchkfix').onclick = () => done(false);
   });
 }
+/* 🎹 keytop follow-up at clock-in (Mark 12/3): a keytop tech who sent the
+ * weekly report with a piano marked done whose card did not say Keytops: Done
+ * (they gave a reason and continued) gets ONE reminder at the next morning's
+ * clock-in to take the keytop photo and mark the keytops done. The Shop App
+ * leaves the list with the sales app (keytop-reminder); it is cleared once
+ * shown. Pianos fixed in the meantime are left off; nothing left = no pop-up. */
+const KT_REMIND_API = 'https://blpsalesapp.netlify.app/.netlify/functions/keytop-reminder';
+const KT_REMIND_TECHS = ['marcelo'];
+const keytopWorkDone = p => /^(done|not needed)$/i.test(String(p.keytopStatus || '').trim())
+  || /no key service/i.test(String((p.logExtras || {})['REQUESTED WHITE KEYTOP PLAN'] || ''));
+async function keytopMorning(testName) {
+  try {
+    const name = testName || clockName();
+    const first = String(name || '').trim().split(/\s+/)[0].toLowerCase();
+    if (!first || !KT_REMIND_TECHS.includes(first)) return;
+    const j = await fetchT(KT_REMIND_API + '?key=pianoman&tech=' + encodeURIComponent(name), {}, 8000).then(r => r.json());
+    if (!j || !j.ok || !(j.items || []).length) return;
+    const today = new Date().toLocaleDateString('en-CA', {timeZone: 'America/Denver'});
+    if (j.day && j.day >= today) return;   // sent today — the reminder is for the next morning
+    const open = j.items.map(x => ({x, p: daySugPiano(x.serial)})).filter(o => o.p && !keytopWorkDone(o.p));
+    if (!testName) fetch(KT_REMIND_API, {method: 'POST', headers: {'content-type': 'text/plain'},
+      body: JSON.stringify({key: 'pianoman', op: 'clear', tech: name})}).catch(() => {});
+    if (!open.length) return;
+    document.querySelectorAll('.ktmorn').forEach(el => el.remove());
+    const ov = document.createElement('div');
+    ov.className = 'tagview mvchk ktmorn';
+    ov.innerHTML = `<div class="tvbox mvchkbox">
+      <div class="tvhead"><div><b>📷 ${tr('Keytops to finish on the card', 'Teclas por terminar en la tarjeta')}</b>
+        <span>${tr('reported done on your weekly report — the card still needs the photo', 'reportadas como terminadas — la tarjeta todavía necesita la foto')}</span></div>
+        <span class="x mvchkx">✕</span></div>
+      <div class="mvchklist">${open.map((o, i) => `<div class="mvchkrow tnrow"><span>
+          <b>${esc(daySugName(o.p))}</b><small>SER ${esc(o.p.serial)} · Keytops: <b>${esc(o.p.keytopStatus || tr('not set', 'sin marcar'))}</b></small>
+          <button class="csvbtn tngo" data-i="${i}">${tr('Open the card', 'Abrir la tarjeta')} →</button></span></div>`).join('')}</div>
+      <div class="mvchkhint">${tr('On the card, set <b>Keytops → Done</b>. It asks for the keytop photo, then saves.',
+        'En la tarjeta, pon <b>Keytops → Done</b>. Te pide la foto de las teclas y luego guarda.')}</div>
+      <button class="ccfmyes mvchkgo">${tr('Got it', 'Entendido')}</button></div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.querySelector('.mvchkx').onclick = close;
+    ov.querySelector('.mvchkgo').onclick = close;
+    ov.querySelectorAll('.tngo').forEach(b => b.onclick = () => {
+      const p = open[+b.dataset.i].p;
+      close();
+      if (S.view !== 'map') switchView('map');
+      renderMap(); focusPiano(p);
+    });
+  } catch (e) {}
+}
 /* true = go ahead with the day clock-out */
 async function tuneOutGate(btn) {
   if (!tuneOutOn()) return true;
@@ -17246,7 +17294,7 @@ function renderDash() {
       pb.textContent = dir === 'in' ? '▶ Clock in for the day' : '■ Clock out for the day';
     } else if (j && j.ok) {
       renderDash();
-      if (dir === 'in') daySugShow(sug);
+      if (dir === 'in') { daySugShow(sug); keytopMorning(); }
       const pm2 = body.querySelector('.paymsg');
       if (pm2 && j.verified) { pm2.className = 'paymsg ok'; pm2.textContent = '✓ punch confirmed on the payroll sheet'; }
     } else {   // no ok, no error — never leave the tech guessing
@@ -21130,7 +21178,7 @@ function renderDayClockNav() {
       const m4 = box.querySelector('.dcn-msg'); m4.className = 'dcn-msg ok';
       m4.textContent = (dir === 'in' ? tr('✓ clocked in ', '✓ entrada ') : tr('✓ clocked out ', '✓ salida ')) + new Date().toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) + (j.verified ? tr(' — confirmed on the payroll sheet', ' — confirmada en la hoja de nómina') : '');
       if (S.view === 'dash') renderDash();
-      if (dir === 'in') daySugShow(sug);
+      if (dir === 'in') { daySugShow(sug); keytopMorning(); }
       return;
     }
     renderDayClockNav();
