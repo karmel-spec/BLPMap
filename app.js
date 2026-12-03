@@ -760,7 +760,7 @@ function tasksBox(p) {
     ${refurbOnlyTrack(p) ? `<div class="row phrow platehwrow" title="Refurbish track: the screws stay in the piano and the refurbish technician polishes them in place. Marked done automatically when the Action Problems and Hammer Prep mini-QC passes.">Plate screws
       <select disabled><option>${plateHwNow(p) === 'Buffed' ? 'Refurb — polished in place ✓' : 'Refurb — N/A'}</option></select></div>
     <div class="row phrow vishwrow" title="Refurbish track: the refurbish technician takes off and buffs the pedals and pedal rods. Marked done automatically when the Action Problems and Hammer Prep mini-QC passes.">Visible hardware
-      <select disabled><option>${(p.visibleHwStatus || '').trim() === 'Done' ? 'Refurb — done by the tech ✓' : 'Refurb — N/A'}</option></select></div>` : `<div class="row phrow platehwrow" title="plate bolts & screws — buffed by Korban. They join his Hardware Queue when the plate is on Curtis Harper’s sheet; his “Screws done” sets Buffed.">Plate screws${concFlag(p, 'screws')}
+      <select disabled><option>${(p.visibleHwStatus || '').trim() === 'Done' ? 'Refurb — done by the tech ✓' : 'Refurb — N/A'}</option></select></div>` : `<div class="row phrow platehwrow" title="plate bolts & screws — buffed by Korban (Hardware Queue). A CAP mini-QC pass puts them in the queue; his “Screws done” sets Buffed.">Plate screws${concFlag(p, 'screws')}
       ${concOff(p, 'screws') ? concOffSel(p) : `<select class="platehwsel">
         <option value="" ${!plateHwNow(p) ? 'selected' : ''}>${concBlank(p, 'screws')}</option>
         ${PLATE_HW_STAGES.map(v =>
@@ -15954,7 +15954,7 @@ const REPORT_DEFS = () => [
    html: taskQueuesTable},
   {id: 'buffing', sec: 'shop', icon: '✨', title: 'HARDWARE QUEUE', count: (() => {
      try { return BUF.data ? BUF.data.plates.filter(p => !p.done).length + BUF.data.hardware.filter(h => !h.done).length : null; } catch (e) { return null; } })(),
-   desc: 'Korban\u2019s hardware queue. Plate screws come only from Curtis\u2019s sheet, in his priority order; a piano\u2019s visible hardware joins the list when it moves past CAP and stays through QC & Assembly until it is marked, furthest along first. Anyone can mark a row done, and every tap can be undone the same day. Korban works the queue from the top to the bottom.',
+   desc: 'Korban\u2019s hardware queue. Plate screws come from Curtis\u2019s sheet in his priority order, then any piano whose card says Plate screws \u201cIn hardware queue\u201d (set when its CAP mini-QC passes); a piano\u2019s visible hardware joins the list when it moves past CAP and stays through QC & Assembly until it is marked, furthest along first. Anyone can mark a row done, and every tap can be undone the same day. Korban works the queue from the top to the bottom.',
    html: () => '<div id="buffingBody"><div class="empty">Building the list…</div></div>'},
   {id: 'stalled', sec: 'shop', icon: '🐢', title: 'SITTING TOO LONG', count: (() => {
      try { return stalledPianos(true).length; } catch (e) { return null; } })(),
