@@ -6099,7 +6099,7 @@ function qcNextPhase(p, phase) {
 // in the inspector's text, is saved to the card's Piano Notes, and on a DHRT pass
 // goes on the 1st Tuning the pass books.
 const QC_NOTE_BOX = cls => `<textarea class="cf-note ${cls}" rows="2" maxlength="300" style="margin:0 0 6px;width:100%"
-  placeholder="Notes for the inspector (optional) — anything they or the next tech should know"></textarea>`;
+  placeholder="Optional notes"></textarea>`;
 function qcStepBtnHTML(p, phase, st) {
   if (!qcGated(phase)) return '';
   const nxt = qcNextPhase(p, phase);
