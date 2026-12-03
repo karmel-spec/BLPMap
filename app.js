@@ -4190,8 +4190,9 @@ function renderMap() {
       }
     }
   }
-  // 🟩 the spot of the piano YOU are clocked into gets a green outline (Korban
-  // via Mark 12/2) — your own device only; it moves when you switch pianos
+  // 🟩 ONE green spot ring (Mark 12/3: fewer colors): the spot of the piano
+  // YOU are clocked into (Korban via Mark 12/2 — your own device only) AND the
+  // spot a search or an opened card points at (was a pulsing teal outline)
   const myOn = CLOCK.open && CLOCK.open.serial && knownSerial(CLOCK.open.serial) ? String(CLOCK.open.serial) : '';
   for (const sl of f.slots) {
     const ps = S.bySlot.get(sl.id.toLowerCase()) || [];
@@ -4199,9 +4200,11 @@ function renderMap() {
     const dim = q && !hit;
     s += `<rect x="${sl.x}" y="${sl.y}" width="${sl.w}" height="${sl.h}" rx="3"
           class="slot hit ${fillClass(sl.fill)} ${hit ? 'hl' : ''} ${dim ? 'dim' : ''}" data-slot="${esc(sl.id)}"/>`;
-    if (myOn && ps.some(p => p.active && String(p.serial) === myOn)) {
+    const mine = myOn && ps.some(p => p.active && String(p.serial) === myOn);
+    const found = hit || ps.some(p => S.focusRow === p.row);
+    if (mine || found) {
       s += `<rect x="${sl.x - 3}" y="${sl.y - 3}" width="${sl.w + 6}" height="${sl.h + 6}" rx="6"
-            class="myclockring" pointer-events="none"><title>You're clocked in here</title></rect>`;
+            class="myclockring" pointer-events="none"><title>${mine ? "You're clocked in here" : 'Found here'}</title></rect>`;
     }
     const n = ps.length;
     const portrait = sl.h > sl.w * 1.25;
@@ -4222,8 +4225,7 @@ function renderMap() {
         ps.forEach((p, i) => {
           const st = pianoStatus(p);
           const cx = sl.x + sl.w / 2, cy = y0 + i * per * sc;
-          const hl = S.focusRow === p.row || (q && matches(p, q));
-          s += `<g class="piano ${finClass(p)} ${soldClass(p)} ${st} own-${ownerClass(p)} ${q && !matches(p, q) ? 'dim' : ''} ${hl ? 'hl' : ''}"
+          s += `<g class="piano ${finClass(p)} ${soldClass(p)} ${st} own-${ownerClass(p)} ${q && !matches(p, q) ? 'dim' : ''}"
                 data-slot="${esc(sl.id)}" data-row="${p.row}">
                 ${qcGlow(p, cx, cy, sc)}<g transform="rotate(90 ${cx} ${cy})">${glyph(p.type, cx, cy, sc)}</g>${phaseText(p, cx, cy, sc)}${mediaBadge(p, cx, cy, sc)}${priceText(p, cx, cy, sc, sl)}${finBadge(p, cx, cy, sc)}${soldBadge(p, cx, cy, sc)}${tempBadge(p, cx, cy, sc)}${ghostBadge(p, cx, cy, sc)}${serialText(p, cx, cy, sc, sl)}</g>`;
         });
@@ -4268,8 +4270,7 @@ function renderMap() {
           const st = pianoStatus(p);
           const cx = x0 + i * per * sc;
           const cy = sl.y + sl.h / 2;
-          const hl = S.focusRow === p.row || (q && matches(p, q));
-          s += `<g class="piano ${finClass(p)} ${soldClass(p)} ${st} own-${ownerClass(p)} ${q && !matches(p, q) ? 'dim' : ''} ${hl ? 'hl' : ''}"
+          s += `<g class="piano ${finClass(p)} ${soldClass(p)} ${st} own-${ownerClass(p)} ${q && !matches(p, q) ? 'dim' : ''}"
                 data-slot="${esc(sl.id)}" data-row="${p.row}">${qcGlow(p, cx, cy, sc)}${glyph(p.type, cx, cy, sc)}${phaseText(p, cx, cy, sc)}${mediaBadge(p, cx, cy, sc)}${priceText(p, cx, cy, sc, sl)}${finBadge(p, cx, cy, sc)}${soldBadge(p, cx, cy, sc)}${tempBadge(p, cx, cy, sc)}${ghostBadge(p, cx, cy, sc)}${serialText(p, cx, cy, sc, sl)}</g>`;
         });
       } else if (!thin) {
@@ -4444,7 +4445,7 @@ function renderMap() {
         S.holdingXY[p.row] = {x: cx, y: cy0 + ih / 2};
         s += `<rect x="${cx0}" y="${cy0}" width="${iw}" height="${ih}" rx="8"
               class="holdcell ${hl ? 'hl' : ''} ${dim ? 'dim' : ''}" data-row="${p.row}"/>`;
-        s += `<g class="piano ${finClass(p)} ${soldClass(p)} ${st} own-${ownerClass(p)} ${dim ? 'dim' : ''} ${hl ? 'hl' : ''}"
+        s += `<g class="piano ${finClass(p)} ${soldClass(p)} ${st} own-${ownerClass(p)} ${dim ? 'dim' : ''}"
               data-row="${p.row}">${glyph(p.type, cx, iconCy, sc)}${phaseText(p, cx, iconCy, sc)}${mediaBadge(p, cx, iconCy, sc)}${finBadge(p, cx, iconCy, sc)}${soldBadge(p, cx, iconCy, sc)}${tempBadge(p, cx, iconCy, sc)}${ghostBadge(p, cx, iconCy, sc)}</g>`;
         let ty = textTop + 9;
         s += `<text x="${cx}" y="${ty}" text-anchor="middle" class="holdname" font-size="10.5">`
