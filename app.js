@@ -22175,6 +22175,29 @@ async function renderBuffing(force) {
   }
   const d = BUF.data; if (!d) return;
   const who = s => esc(String(s || '').split(' ')[0]);
+  // managers add one-off jobs to the top of the visible-hardware list (Mark 12/3:
+  // "add ad-hoc projects like these casters directly in the app") — salesapp2
+  // buffing-list op 'addhw'; the job leaves on Buffed / Already done
+  const canAdd = isTeamAdmin() || isManagerConsole();
+  const addMatch = () => {
+    const sn = String(BUF.addSerial || '').trim().replace(/^#/, '').toLowerCase();
+    return sn ? ((S.data && S.data.pianos) || []).find(p => p.active && !p.archived && String(p.serial || '').trim().toLowerCase() === sn) : null;
+  };
+  const addForm = () => {
+    if (!canAdd) return '';
+    if (!BUF.addOpen) return `<button class="csvbtn bufaddopen" style="margin:0 0 8px">+ Add a job to the top</button>`;
+    const m = addMatch(), busy = BUF.busy.has('add');
+    return `<div class="bufrow" style="display:block;background:#fffaf0;border:1px solid #e0b53c;border-radius:10px;padding:10px 12px;margin-bottom:8px">
+      <b style="font-size:13px">Add a job to the top of Korban's list</b>
+      <div class="rfbar" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+        <input type="text" class="bufaddserial" placeholder="piano serial" value="${esc(BUF.addSerial || '')}" style="width:130px">
+        <input type="text" class="bufaddnote" placeholder="what to do, e.g. Casters only — buff" maxlength="120" value="${esc(BUF.addNote || '')}" style="flex:1;min-width:200px"></div>
+      <div class="bufs bufaddwho" style="margin-top:4px">${m ? '✓ ' + esc([m.make || String(m.summary || '').split('/')[0], '#' + m.serial, m.phase].filter(Boolean).join(' · ')) : BUF.addSerial ? 'no piano on the map with that serial' : ''}</div>
+      ${BUF.err.add ? `<div class="bufs buferr">✗ ${esc(BUF.err.add)}</div>` : ''}
+      <div class="rfbar" style="gap:8px;margin-top:8px">
+        <button class="bufgo bufaddgo" ${busy ? 'disabled' : ''}>${busy ? 'Adding…' : 'Add to the top'}</button>
+        <button class="bufgo bufalt bufaddx">Cancel</button></div></div>`;
+  };
   const plateRow = (p, i) => {
     const k = 'p' + i, busy = BUF.busy.has(k);
     return `<div class="bufrow${p.done ? ' bufdone' : ''}">
@@ -22198,7 +22221,8 @@ async function renderBuffing(force) {
     return `<div class="bufrow${h.done ? ' bufdone' : ''}">
       <div class="buft"><div class="bufl"><a href="#piano=${encodeURIComponent(h.serial)}" class="bufpiano">${esc(h.label)}</a> ${pill(h)}</div>
         ${h.kind === 'unset' ? '<div class="bufs">set the plating finish on the card first</div>' : ''}
-        ${h.pinned ? `<div class="bufs" style="color:#9e2020;font-weight:700">⭐ Top priority${h.addedBy ? ' — added by ' + who(h.addedBy) : ''} · ${esc(h.phase || '')}</div>` : ''}
+        ${h.pinned ? `<div class="bufs" style="color:#9e2020;font-weight:700">⭐ Top priority${h.addedBy ? ' — added by ' + who(h.addedBy) : ''} · ${esc(h.phase || '')}
+          ${canAdd && !h.done ? `<button class="bufunpin" data-k="${k}" style="margin-left:6px;font-size:11px;padding:1px 8px;border:1px solid #d9b3b3;border-radius:10px;background:#fff;color:#9e2020;cursor:pointer" ${BUF.busy.has('rm' + k) ? 'disabled' : ''}>${BUF.busy.has('rm' + k) ? '…' : 'Remove'}</button>` : ''}</div>` : ''}
         ${BUF.err[k] ? `<div class="bufs buferr">✗ ${esc(BUF.err[k])}</div>` : ''}</div>
       ${h.done ? `<span class="bufok">✓ ${esc(h.done)} <button class="bufundo" data-k="${k}" ${busy ? 'disabled' : ''}>undo</button></span>`
         : `<span class="bufbtns">${main ? `<button class="bufgo" data-k="${k}" data-op="${main[0]}" ${busy ? 'disabled' : ''}>${busy ? '…' : main[1]}</button>` : ''}
@@ -22212,12 +22236,46 @@ async function renderBuffing(force) {
       ${BUF.err.last ? `<span class="bufs buferr">✗ ${esc(BUF.err.last)}</span>` : ''}</div>
     <h3 class="bufh">Plate screws</h3>
     <div class="buflist">${d.plates.map(plateRow).join('') || '<div class="bufrow"><div class="buft"><div class="bufs">No plates waiting on screws 🎉</div></div></div>'}</div>
-    <h3 class="bufh">Visible hardware · furthest along first</h3>
+    <h3 class="bufh">Visible hardware · added jobs first, then furthest along</h3>
+    ${addForm()}
     <div class="buflist">${d.hardware.map(hwRow).join('') || '<div class="bufrow"><div class="buft"><div class="bufs">Nothing waiting 🎉</div></div></div>'}</div>
     <p class="pd">"Already done" takes a piano off the list without recording new work — for hardware that was
-      finished or shipped before this list existed. Pianos already in QC &amp; Assembly or later aren't listed.
+      finished or shipped before this list existed. Pianos already in QC &amp; Assembly or later aren't listed
+      unless a manager adds them as a job (⭐) — an added job leaves when it is marked Buffed or Already done.
       Refurbish-only pianos aren't listed: the refurbish technician buffs that piano's hardware as part of the refurb phases.</p>`;
   el.querySelector('.bufreload').onclick = () => renderBuffing(true);
+  const ao = el.querySelector('.bufaddopen');
+  if (ao) ao.onclick = () => { BUF.addOpen = true; delete BUF.err.add; renderBuffing(); const i = el.querySelector('.bufaddserial'); if (i) i.focus(); };
+  const ax = el.querySelector('.bufaddx');
+  if (ax) ax.onclick = () => { BUF.addOpen = false; BUF.addSerial = BUF.addNote = ''; delete BUF.err.add; renderBuffing(); };
+  const as = el.querySelector('.bufaddserial'), an = el.querySelector('.bufaddnote');
+  if (as) as.oninput = () => {
+    BUF.addSerial = as.value;
+    const m = addMatch(), w = el.querySelector('.bufaddwho');
+    if (w) w.textContent = m ? '✓ ' + [m.make || String(m.summary || '').split('/')[0], '#' + m.serial, m.phase].filter(Boolean).join(' · ') : as.value.trim() ? 'no piano on the map with that serial' : '';
+  };
+  if (an) an.oninput = () => { BUF.addNote = an.value; };
+  const ag = el.querySelector('.bufaddgo');
+  if (ag) ag.onclick = async () => {
+    const m = addMatch(), note = String(BUF.addNote || '').trim();
+    if (!m) { BUF.err.add = 'type the serial of a piano on the map'; renderBuffing(); return; }
+    if (!note) { BUF.err.add = 'say what needs doing (e.g. Casters only — buff)'; renderBuffing(); return; }
+    if (await post('add', {op: 'addhw', serial: m.serial, note, top: 1})) {
+      BUF.addOpen = false; BUF.addSerial = BUF.addNote = '';
+      renderBuffing(true); return;
+    }
+    BUF.err.add = BUF.err.add || 'not added'; renderBuffing();
+  };
+  el.querySelectorAll('.bufunpin').forEach(b => b.onclick = async () => {
+    const k = b.dataset.k, item = d.hardware[+k.slice(1)]; if (!item) return;
+    if (b.dataset.sure !== '1') {   // two taps — the first asks
+      b.dataset.sure = '1'; b.textContent = 'Tap again to remove';
+      setTimeout(() => { if (b.isConnected) { b.dataset.sure = ''; b.textContent = 'Remove'; } }, 5000);
+      return;
+    }
+    if (await post('rm' + k, {op: 'addhw', remove: true, serial: item.serial})) { renderBuffing(true); return; }
+    BUF.err[k] = BUF.err['rm' + k] || 'not removed'; renderBuffing();
+  });
   const post = async (k, body) => {
     BUF.busy.add(k); delete BUF.err[k]; renderBuffing();
     try {
@@ -22240,7 +22298,7 @@ async function renderBuffing(force) {
     }
     renderBuffing();
   };
-  el.querySelectorAll('.bufgo, .bufundo:not(.bufundolast)').forEach(b => b.onclick = async () => {
+  el.querySelectorAll('.bufgo:not(.bufaddgo):not(.bufaddx), .bufundo:not(.bufundolast)').forEach(b => b.onclick = async () => {
     const k = b.dataset.k, undo = b.classList.contains('bufundo');
     const isPlate = k[0] === 'p', item = (isPlate ? d.plates : d.hardware)[+k.slice(1)];
     if (!item) return;
