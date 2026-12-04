@@ -17451,6 +17451,9 @@ function renderDash() {
   };
   body.querySelectorAll('.dlocker[data-h], .dlink2').forEach(el => el.onclick = () => {
     const h = el.dataset.h;
+    // 📝 the weekly report opens right here now (Mark 12/4, weeklyreport.js) —
+    // it used to open the Shop App in a new tab with its own sign-in
+    if (h === '#report' && typeof wrOpen === 'function') { wrOpen(); return; }
     const titles = {'#myweek': '📋 My Week', '#report': '📝 My Weekly Report (due Thursday)', '#calendars': '📅 My Calendar'};
     dashFrame(h, titles[h] || 'Shop App');
   });
