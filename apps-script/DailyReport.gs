@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-04.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-04.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -10405,8 +10405,9 @@ function shopManagerHtml_(R) {
 
   // section order (Walter 10/14). Sections not listed keep their old order
   // after these; the reports list and footer stay last.
-  var ORDER = ['Morning Standup', 'Clock follow-ups', 'Time off', 'Delivery Forecasting', 'Card notes waiting', 'Data gaps', 'Phase looks stale', 'Phase advances',
-               'Paused, waiting', 'Pianos with no phase', 'Housekeeping', 'Exit Prep', 'New in the apps'];
+  // Exit Prep moved to the very top (Mark 12/4)
+  var ORDER = ['Exit Prep', 'Morning Standup', 'Clock follow-ups', 'Time off', 'Delivery Forecasting', 'Card notes waiting', 'Data gaps', 'Phase looks stale', 'Phase advances',
+               'Paused, waiting', 'Pianos with no phase', 'Housekeeping', 'New in the apps'];
   var LAST = 'All Store Map reports';
   var rank = function (key) {
     if (key.indexOf(LAST) === 0) return 1000;
@@ -10640,6 +10641,18 @@ function adminBriefHtml_(R) {
     + '</div>');
   H.push('<div style="border:1.5px solid #121212;border-top:none;border-radius:0 0 8px 8px;padding:16px 18px">');
   var tocInsertAt = H.length;
+
+  // 📋 Exit Prep at the TOP of the admin brief (Mark 12/4): shop work is done,
+  // admin closes out + schedules delivery; same list as the shop brief's
+  if (R.exitPrep && R.exitPrep.length) {
+    sec('📋', 'Exit Prep — with admin now', R.exitPrep.length,
+      'Shop work is finished on these. Close out the admin steps and schedule delivery.');
+    ul(R.exitPrep.map(function (x) {
+      return ref(x.p) + '<br>' + (x.left.length
+        ? '<span style="font-size:12px;color:#9e2020">still to do: ' + x.left.join(', ') + '</span>'
+        : '<span style="font-size:12px;color:#2f7d4f">all admin steps ticked</span>');
+    }));
+  }
 
   // 🆕 temp pianos awaiting approval (Brigham 8/27) — a mover/tech added a
   // piano on the floor; approve or reject from its data card in the app
