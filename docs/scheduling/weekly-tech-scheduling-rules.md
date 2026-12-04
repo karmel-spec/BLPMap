@@ -74,7 +74,9 @@ rows renumber whenever one is deleted. Rules on the tab now cite each other by n
 `docs/scheduling/scheduling-rules-backup-2026-11-13.json`.
 
 **Alex works Saturdays (Mark 2026-11-13):** his days are Monday, Tuesday, Thursday,
-Friday and Saturday. His plan lane has a 6th day (`days[5]` = Saturday) and Approve
+Friday and Saturday — **never Wednesday** (Mark 12/4): his Wednesday (`days[2]`) is
+always empty; work that runs past Tuesday continues Thursday. The Planner merge and
+Approve both clear/skip an Alex Wednesday. His plan lane has a 6th day (`days[5]` = Saturday) and Approve
 writes it to his calendar: Friday's shop work copied over, minus Friday-only blocks
 (Friday Shop Organization), around any field appointment on his own Saturday calendar.
 No one else gets a Saturday unless their hours say so.
