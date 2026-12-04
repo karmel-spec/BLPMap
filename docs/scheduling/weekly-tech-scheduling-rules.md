@@ -81,6 +81,15 @@ writes it to his calendar: Friday's shop work copied over, minus Friday-only blo
 (Friday Shop Organization), around any field appointment on his own Saturday calendar.
 No one else gets a Saturday unless their hours say so.
 
+**Field appointments are never moved or deleted (Mark 2026-12-04):** a field tuning or
+other customer appointment is booked with a customer, and only the tech's own calendar
+can move or cancel it. A note that gives a tech a whole span ("Thursday 8:00 through
+Saturday is X", "Monday 9-4", "full day") means the shop work fills that span AROUND
+the field appointments already in it: keep each field block at its booked time and trim
+the shop work around it. Never drop a field block to make room for shop work. The
+Planner merge puts back any field block a revision dropped or moved while the tech's
+calendar still has it at that time.
+
 **Korban's tuning slots (Mark 2026-11-12, replaces Walter 10/14; KORBAN'S TUNING SLOTS on the Scheduling Rules tab):**
 two slots a day — FIRST 8:00 (Fridays 8:45, after shop tidying) and SECOND 9:30
 (Fridays 10:15).
