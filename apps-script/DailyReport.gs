@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-03.6';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-04.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8581,7 +8581,7 @@ function saleNotesBySerial_() {
   (live.pianos || []).forEach(function (p) {
     if (!p.serial || !p.active) return;
     out[String(p.serial)] = {piano: String(p.make || '').trim(), row: Number(p.row) || 0,
-                             sale: saleNotesClean_(p.scopeNotes), admin: []};
+                             sale: saleNotesClean_(p.scopeNotes), admin: [], track: String(p.track || '')};
     if (p.row >= 2 && p.row < 900000) rows[p.row] = String(p.serial);
   });
   try {
@@ -8594,6 +8594,22 @@ function saleNotesBySerial_() {
     });
   } catch (eAA) { /* 🏆 lines only */ }
   return out;
+}
+/* Refurb blocks are titled "<make> <serial> - Refurb" whatever the phase
+ * (Mark 12/4): one technician does the whole refurb, so the four phase names
+ * (Cabinetry Cleaning and Prep, Action Problems and Hammer Prep, Action
+ * Lubrication and Alignment, Regulation) and the older "Refurbish" / "Refurb
+ * Checklist" wordings all become "Refurb". Only the phase words change — a
+ * manager's title words, a [CAL: …] or "(see notes)" after them stay. A bare
+ * "Regulation" counts only when the piano's TRACK says Refurbish (without the
+ * live data, only the unmistakable refurb names are changed). */
+var REFURB_PHASE_WORDS_RE_ = /(\s[-\u2013\u2014]\s*)(refurb(?:ish(?:ing)?)?(?:\s+checklist)?|cabinetry\s+cleaning(?:\s+and\s+prep)?|action\s+problems(?:\s+and\s+hammer\s+prep)?|action\s+lubrication(?:\s+and\s+alignment)?|regulation)(?=\s|$|[(\[\u2013\u2014,;:])/i;
+function refurbTitle_(t, o) {
+  var s = String(t || '');
+  var m = REFURB_PHASE_WORDS_RE_.exec(s);
+  if (!m) return s;
+  if (/^regulation$/i.test(m[2]) && !(o && /refurb/i.test(String(o.track || '')))) return s;
+  return s.slice(0, m.index) + ' - Refurb' + s.slice(m.index + m[0].length);
 }
 function serialIn_(title, map) {
   var runs = String(title || '').match(/[A-Za-z]*\d{3,}[A-Za-z0-9]*/g) || [];
@@ -9033,6 +9049,8 @@ function applyScheduleLocked_(req) {
         }
         try {
           var evTitle = String(b[3] || 'Shop work');   // as written — a [CAL: …] in a title stays there (Mark 10/30: Garrett's DHRT titles are on purpose)
+          // refurb blocks: "<make> <serial> - Refurb" for every phase (Mark 12/4)
+          evTitle = refurbTitle_(evTitle, saleAll ? saleAll[serialIn_(evTitle, saleAll)] : null);
           var ck = calKey_(evTitle, d1);
           // …or a standing event of the tech's own that starts at the same time
           // and says the same thing in longer / shorter words (Mark 11/2): the plan's
