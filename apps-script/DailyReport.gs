@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-04.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-04.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -2035,6 +2035,7 @@ function doPost(e) {
     }
     // correct the date on one ACTIVITY LOG line (Mark 11/20: Meister 128210's
     // DHRT → Refinishing was recorded the day he changed the card, weeks late)
+    if (req.action === 'phasefix') return json_(phaseFix_(req, who));   // Mark 12/4 (Lester 39753)
     if (req.action === 'actlogdate') {
       return json_(actLogDate_(req, who));
     }
@@ -9280,6 +9281,50 @@ function schedRulesSheet_() {
  * managers only (Google sign-in). The line must still read exactly what the
  * caller saw (action, piano, start of details), so a shifted sheet can never
  * re-date a different line. The correction itself is logged as a new line. */
+/* fix a MISTAKEN phase change in place (Mark 12/4: Doris moved Lester 39753
+ * Refinishing → Restringing by mistake; it was restrung months ago and really
+ * went to QC & Assembly). Rewrites the piano's latest "Phase change" log line
+ * to "<from> → <phase>" (its time stays, so phase spans read as if the move
+ * had been right) and sets the card's phase cell directly — no new Phase
+ * change line, none of setphase's side effects (no texts, client email, plate
+ * rule). Guarded: that line must read exactly req.expect and end in the
+ * card's current phase. Audit line "Phase corrected". dryrun previews. */
+function phaseFix_(req, who) {
+  var g = req._g;
+  if (!timelogAdmin_(g)) return {error: 'Only owners and the shop managers can correct a phase change (Google sign-in required).'};
+  var phase = String(req.phase || '').trim();
+  if (PHASE_VALUES.indexOf(phase) < 0) return {error: 'unknown phase: ' + phase};
+  var expect = String(req.expect || '').trim();
+  if (!expect) return {error: 'expect (the log line as it reads now) is required'};
+  var ss = SpreadsheetApp.openById(PIANO_LOG_ID);
+  var sh = pianoSheet_(ss);
+  var found = findPiano_(sh, req.serial, req.row);
+  if (found.error) return found;
+  var col = phaseCol_(sh);
+  var cur = String(sh.getRange(found.row, col).getValue() || '').trim();
+  var log = ss.getSheetByName('ACTIVITY LOG');
+  var last = log.getLastRow(), from = Math.max(2, last - 4000);
+  var vals = log.getRange(from, 1, last - from + 1, 5).getValues();
+  var hit = -1;
+  for (var i = vals.length - 1; i >= 0; i--) {
+    if (String(vals[i][2]) === 'Phase change' && String(vals[i][3]) === found.summary) { hit = i; break; }
+  }
+  if (hit < 0) return {error: 'no Phase change line found for ' + found.summary};
+  var det = String(vals[hit][4]);
+  if (det !== expect) return {error: 'the latest phase change reads "' + det + '", not "' + expect + '" — nothing changed'};
+  var m = /^(.*?)\s*→\s*(.*)$/.exec(det);
+  if (!m || m[2].trim() !== cur) return {error: 'that line ends in "' + (m ? m[2].trim() : det) + '" but the card is in ' + cur + ' — nothing changed'};
+  var now = m[1].trim() + ' → ' + phase;
+  var logRow = from + hit;
+  var when = vals[hit][0] instanceof Date ? Utilities.formatDate(vals[hit][0], 'America/Denver', 'M/d/yyyy h:mm a') : String(vals[hit][0]);
+  if (req.dryrun) return {ok: true, dryrun: true, row: found.row, summary: found.summary, logRow: logRow, when: when, was: det, now: now, phaseNow: cur};
+  sh.getRange(found.row, col).setValue(phase);
+  log.getRange(logRow, 5).setValue(now);
+  logAct_((g && (g.name || g.email)) || who, 'Phase corrected', found.summary,
+    'phase change of ' + when + ' was "' + det + '" (mistake) → now "' + now + '"; card set to ' + phase
+    + (req.reason ? ' — ' + String(req.reason).slice(0, 160) : ''));
+  return {ok: true, row: found.row, summary: found.summary, logRow: logRow, when: when, was: det, now: now, phase: phase};
+}
 function actLogDate_(req, who) {
   var g = req._g;
   if (!timelogAdmin_(g)) return {error: 'Only owners and the shop managers can correct Activity Log dates (Google sign-in required).'};
