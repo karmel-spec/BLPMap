@@ -20965,6 +20965,13 @@ function daySugPhase(p, want, tl) {
     const hit = opts.find(o => o.toLowerCase() === w.toLowerCase()) || opts.find(o => norm(o) === norm(w));
     if (hit) return hit;
     if (/^(showroom )?tuning$/i.test(w) && !inShopwork(p)) return 'Showroom Tuning';
+    // "<make> <serial> - Refurb" names no phase (Mark 12/4: one tech does the
+    // whole refurb) — offer the refurb phase the card is in now
+    if (/^refurb/i.test(w)) {
+      const cur = String(p.phase || '').trim();
+      const hit = opts.find(o => o.toLowerCase() === cur.toLowerCase());
+      if (hit && /cabinetry cleaning|action problems|action lubrication|^regulation$/i.test(hit)) return hit;
+    }
   }
   const mine = (tl || []).filter(r => String(r.serial || '').toLowerCase() === String(p.serial).toLowerCase()
     && r.phase && !/^training/i.test(r.phase)).sort((a, b) => new Date(b.start) - new Date(a.start))[0];
