@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-04.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-07.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -9384,7 +9384,9 @@ function scheduleCheck_(req) {
   var weekStart = plan.weekStart || got.meta.weekStart;
   var start = new Date(weekStart + 'T00:00:00');
   if (isNaN(start.getTime())) return {error: 'proposal has no weekStart date'};
-  var end = new Date(start); end.setDate(end.getDate() + 5);   // Mon 00:00 -> Sat 00:00
+  // Mon 00:00 -> Sun 00:00: Alex works Saturdays (his Saturday blocks were
+  // left out of the count, so he always showed one short — Mark 12/7)
+  var end = new Date(start); end.setDate(end.getDate() + 6);
   var map = techCalMap_();
   var doDelete = !!(req && req.dedupe);
   // purge (Brigham 9/14): delete EVERY proposal-applied event of the week so
@@ -9433,10 +9435,26 @@ function scheduleCheck_(req) {
     var fromMaster = masterByGuest[String(calId).toLowerCase()] || [];
     if (fromMaster.length) { evs = evs.concat(fromMaster); row.onTuningCal = fromMaster.length; }
     var seen = {};
+    // ONE event seen twice is not a duplicate (Mark 12/7): a QC or in-store
+    // tuning lives on the QC / In Store Tuning calendar with the tech as a
+    // guest, so it shows up both as the invitation on the tech's own calendar
+    // and as the original on the organizer calendar. The check counted both,
+    // and "Remove duplicates" on 12/6 deleted Curtis's three 189150 QC blocks
+    // and Garrett's Schafer 23910 chip tuning outright. Both copies share the
+    // event's id (iCalUID), so each id is counted once; real duplicates are
+    // separate events with their own ids and are still caught.
+    var seenId = {};
     evs.forEach(function (ev) {
       var desc = '';
       try { desc = String(ev.getDescription() || ''); } catch (e3) {}
       if (desc.indexOf(APPLIED_TAG) < 0) return;
+      var evId = '';
+      try { evId = String(ev.getId() || ''); } catch (eId) {}
+      if (evId) {
+        var idKey = evId + '|' + ev.getStartTime().getTime();   // recurring copies share an id, not a start
+        if (seenId[idKey]) return;
+        seenId[idKey] = true;
+      }
       row.applied++;
       var k = calBaseTitle_(ev.getTitle()) + '|' + ev.getStartTime().getTime() + '|' + ev.getEndTime().getTime();
       // every tagged event, so a planned-vs-on-calendar mismatch is explainable
