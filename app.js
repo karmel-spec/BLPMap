@@ -15543,8 +15543,10 @@ function timeOffSeesNote(r) {
 function timeOffTable() {
   if (!TO.rows) { loadTimeOff(); return '<div class="empty">Loading time off…</div>'; }
   const f = S.toF || (S.toF = {who: '', from: '', to: ''});
-  const whos = [...new Set(TO.rows.map(r => r.who))].sort();
-  const rows = TO.rows.filter(r =>
+  // withdrawn requests don't show at all (Mark 12/7)
+  const live = TO.rows.filter(r => !/^withdrawn/i.test(r.status || ''));
+  const whos = [...new Set(live.map(r => r.who))].sort();
+  const rows = live.filter(r =>
     (!f.who || r.who === f.who)
     && (!f.from || r.end >= f.from)
     && (!f.to || r.start <= f.to));
@@ -15581,7 +15583,7 @@ function timeOffTable() {
 function myTimeOffLines() {
   if (!TO.rows) { if (Date.now() - TO.at > 60000) loadTimeOff(); return '<div class="dline dim">loading…</div>'; }
   const me = clockName().toLowerCase();
-  const mine = TO.rows.filter(r => r.who.toLowerCase() === me && !/^duplicate/i.test(r.status || ''));
+  const mine = TO.rows.filter(r => r.who.toLowerCase() === me && !/^(duplicate|withdrawn|denied)/i.test(r.status || ''));
   if (!mine.length) return '<div class="dline dim">None on file yet.</div>';
   const today = new Date().toLocaleDateString('en-CA');
   const up = mine.filter(r => r.end >= today);
@@ -15988,7 +15990,7 @@ const REPORT_DEFS = () => [
    html: punchSpeedTable},
   {id: 'timeoffrep', sec: 'admin', icon: '🏖', title: 'TIME OFF', count: (() => {
      try { const t = new Date().toLocaleDateString('en-CA');
-       return TO.rows ? TO.rows.filter(r => r.end >= t && !/^duplicate/i.test(r.status || '')).length : null; } catch (e) { return null; } })(),
+       return TO.rows ? TO.rows.filter(r => r.end >= t && !/^(duplicate|withdrawn|denied)/i.test(r.status || '')).length : null; } catch (e) { return null; } })(),
    desc: 'Every time-off request from the Request menu — filter by team member and date range. Mark, Melissa and the owners approve or deny right here; the requester gets a text with the decision. Notes show only to the requester and to those approvers. Upcoming time off counts on the badge; each person also sees their own on their dashboard.',
    html: timeOffTable},
   {id: 'shopwork', sec: 'admin', icon: '📍', title: 'SHOP WORK MAP — DELIVERY / ORIGIN', count: null,
