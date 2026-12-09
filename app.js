@@ -4194,6 +4194,10 @@ function renderMap() {
   // YOU are clocked into (Korban via Mark 12/2 — your own device only) AND the
   // spot a search or an opened card points at (was a pulsing teal outline)
   const myOn = CLOCK.open && CLOCK.open.serial && knownSerial(CLOCK.open.serial) ? String(CLOCK.open.serial) : '';
+  // vestibule column (161–166.5, under the floor plan's "Vestibule" label):
+  // pianos on the LEFT against the wall, the spot number on the right (Mark 12/9)
+  const vestLab = S.floor === 0 ? (f.labels || []).find(l => /^vestibule$/i.test((l.text || '').trim())) : null;
+  const wallLeft = sl => !!vestLab && sl.x >= vestLab.x && sl.y > vestLab.y;
   for (const sl of f.slots) {
     const ps = S.bySlot.get(sl.id.toLowerCase()) || [];
     const hit = q && (sl.id.toLowerCase() === q || ps.some(p => matches(p, q)));
@@ -4243,7 +4247,12 @@ function renderMap() {
       const fs = thin ? Math.max(9, sl.h * 0.55)
         : Math.max(11, Math.min(34, sl.h * 0.42, (sl.w * 0.9) / (sl.id.length + 0.5)));
       const numW = fs * 0.62 * sl.id.length + 8;
-      s += `<text x="${sl.x + 6}" y="${sl.y + sl.h / 2 + fs * 0.36}" class="snum"
+      const wl = wallLeft(sl);
+      const iconL = wl ? sl.x : sl.x + numW;   // left edge of the icon area
+      s += wl
+        ? `<text x="${sl.x + sl.w - 6}" y="${sl.y + sl.h / 2 + fs * 0.36}" text-anchor="end" class="snum"
+            font-size="${fs}">${esc(sl.id)}</text>`
+        : `<text x="${sl.x + 6}" y="${sl.y + sl.h / 2 + fs * 0.36}" class="snum"
             font-size="${fs}">${esc(sl.id)}</text>`;
       const plates = /^\d+p$/.test(sl.id) ? (PLATES.get(sl.id) || []) : [];
       if (plates.length) {
@@ -4264,8 +4273,9 @@ function renderMap() {
         const pad = thin ? 3 : 8;
         const sc = Math.max(0.7, Math.min((sl.h - pad) / 21, availW / (n * per), 4.5));
         const x0 = rack
-          ? sl.x + numW + (per * sc) / 2 + 2
-          : sl.x + numW + (availW - n * per * sc) / 2 + (per * sc) / 2;
+          ? iconL + (per * sc) / 2 + 2
+          : wl ? iconL + 6 + (per * sc) / 2                    // flush against the wall
+          : iconL + (availW - n * per * sc) / 2 + (per * sc) / 2;
         ps.forEach((p, i) => {
           const st = pianoStatus(p);
           const cx = x0 + i * per * sc;
@@ -4275,7 +4285,7 @@ function renderMap() {
         });
       } else if (!thin) {
         const pfs = Math.max(9, Math.min(20, sl.h * 0.45));
-        s += `<text x="${sl.x + numW + (sl.w - numW) / 2}" y="${sl.y + sl.h / 2 + pfs * 0.36}"
+        s += `<text x="${iconL + (sl.w - numW) / 2}" y="${sl.y + sl.h / 2 + pfs * 0.36}"
               text-anchor="middle" class="addplus" data-slot="${esc(sl.id)}" font-size="${pfs}">＋</text>`;
       }
     }
