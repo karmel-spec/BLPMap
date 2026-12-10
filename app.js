@@ -6575,12 +6575,33 @@ setInterval(() => {
 setInterval(() => { if (!document.hidden) fetchClock(); }, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchClock(); });
 setTimeout(fetchClock, 2500);
+// ☰ day clock (Mark 12/10): ask Google at app open — not when the menu opens —
+// so the answer is usually in before anyone taps ☰. Once per load, and again
+// on coming back to the front (fetchPayroll skips it if checked < 60 s ago).
+setTimeout(() => { payRestore(); fetchPayroll(); }, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchPayroll(); });
 
 /* ---------- 💵 payroll day clock (separate from the per-piano Work Clock) ----
  * One punch for the whole paid day: in on arrival, out when leaving. The
  * bridge keeps a "Payroll Clock" tab; the dashboard card is the only punch
  * surface. State refreshes when the dashboard opens and after every punch. */
-const PAY = {open: null, today: [], at: 0};
+const PAY = {open: null, today: [], at: 0, cached: false};
+// ☰ day clock was slow to appear (Mark 12/10): the menu waited for a fresh
+// Google answer after every app reload (~3 s, far longer when the bridge is
+// busy). Today's last known state is kept on this phone so the button draws
+// at once; the fresh check (started at app open) confirms or corrects it.
+function payDayKey() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function paySave() {
+  try { lsSet('blpPayState', JSON.stringify({name: clockName().toLowerCase(), day: payDayKey(), open: PAY.open, today: PAY.today})); } catch (e) {}
+}
+function payRestore() {
+  if (PAY.at > 0 || PAY.cached) return;
+  try {
+    const s = JSON.parse(lsGet('blpPayState') || 'null');
+    if (!s || s.day !== payDayKey() || !clockName() || s.name !== clockName().toLowerCase()) return;
+    PAY.open = s.open || null; PAY.today = s.today || []; PAY.cached = true;
+  } catch (e) {}
+}
 // punch timing (Jacob 9/10): how long the last punches took on THIS device —
 // shown on the dashboard so "Google is slow" is a number, not a feeling
 function punchStat(action, totalMs, bridgeMs) {
@@ -6601,6 +6622,7 @@ function lastPunchLine() {
 }
 async function fetchPayroll(force) {
   if (!force && Date.now() - PAY.at < 60000) return;
+  if (!clockName()) return;   // not signed in yet — nothing to match the rows to
   try {
     const r = await fetch(BRIDGE_URL + '?fn=payroll', {redirect: 'follow'});
     const j = await r.json();
@@ -6612,6 +6634,7 @@ async function fetchPayroll(force) {
     PAY.open = (j.open || []).filter(o => (o.tech || '').toLowerCase() === me && !o.voided)
       .sort((a, b) => new Date(b.start) - new Date(a.start))[0] || null;
     PAY.today = (j.today || []).filter(t => (t.tech || '').toLowerCase() === me);
+    paySave();
     if (S.view === 'dash') renderDash();
     try { renderDayClockNav(); } catch (e) {}
   } catch (e) { /* offline — keep last */ }
@@ -6825,6 +6848,7 @@ async function dayPunchCore(action) {
       PAY.open = action === 'dayin'
         ? (j.open || {tech: clockName(), start: new Date().toISOString()}) : null;
       PAY.at = 0;
+      PAY.cached = true; paySave();   // the menu keeps showing the new state while the refresh runs
       fetchPayroll(true);
       // day OUT closes the piano clock too (Mark 9/3): nobody stays "on a
       // piano" after their paid day ended. Since 9/10 (request 091026hales40)
@@ -21296,7 +21320,8 @@ function dockSwitchSetup(dock, menu) {
  * Same rules and same punch flow as the dashboard's button — sign-in with a
  * name, geofence (outside the fence → the time-fix request), mover checklist
  * on the way out, day-out closes the piano clock. Reads the clock state the
- * app already has; "checking…" until the payroll feed has answered once. */
+ * app already has; "checking…" until the payroll feed has answered once or
+ * today's last state is remembered on this phone (Mark 12/10). */
 function renderDayClockNav() {
   const box = document.getElementById('dayClockNav');
   if (!box) return;
@@ -21304,8 +21329,9 @@ function renderDayClockNav() {
   if (!name) { box.hidden = true; box.innerHTML = ''; return; }
   box.hidden = false;
   if (box.dataset.busy) return;   // a punch is in flight — leave the button alone
+  payRestore();
   const po = PAY.open;
-  const known = PAY.at > 0;
+  const known = PAY.at > 0 || PAY.cached;   // cached = today's last state on this phone (Mark 12/10)
   box.innerHTML = !known
     ? `<button class="paybtn dcn-btn" disabled>${tr('checking the day clock…', 'revisando el reloj…')}</button>`
     : po
@@ -21313,11 +21339,29 @@ function renderDayClockNav() {
          <div class="dcn-sub">${tr('on the clock since', 'en el reloj desde')} <b>${fmtT(po.start)}</b> · <span class="cctime" data-start="${esc(po.start)}">${clockElapsed(po.start)}</span></div>`
       : `<button class="paybtn dcn-btn payin">▶ ${tr('Clock in for the day', 'Entrada del día')}</button>
          <div class="dcn-sub">${PAY.today.length ? tr('clocked out — ', 'salida registrada — ') + fmtHM(payMins()) + tr(' today', ' hoy') : tr('not clocked in for the day yet', 'todavía sin entrada hoy')}</div>`;
+  if (known && !(PAY.at > 0)) box.insertAdjacentHTML('beforeend', `<div class="dcn-sub dim">${tr('double-checking with Google…', 'confirmando con Google…')}</div>`);
   box.insertAdjacentHTML('beforeend', '<div class="dcn-msg"></div>');
   const pb = box.querySelector('.dcn-btn:not([disabled])');
   if (!pb) return;
   pb.onclick = async () => {
     const dir = pb.classList.contains('payin') ? 'in' : 'out';
+    // the button came from this phone's memory — wait (up to 8 s) for Google's
+    // answer first, in case the day was punched from another device
+    if (!(PAY.at > 0)) {
+      const label = pb.innerHTML;
+      box.dataset.busy = '1';   // keep the refresh from redrawing the button under us
+      pb.disabled = true; pb.textContent = tr('checking the day clock…', 'revisando el reloj…');
+      await Promise.race([fetchPayroll(true), new Promise(r => setTimeout(r, 8000))]);
+      delete box.dataset.busy;
+      pb.innerHTML = label;
+      if (PAY.at > 0 && (dir === 'in') === !!PAY.open) {
+        renderDayClockNav();
+        const mx = box.querySelector('.dcn-msg'); mx.className = 'dcn-msg';
+        mx.textContent = PAY.open ? tr('You are already clocked in for the day.', 'Ya tienes entrada del día.') : tr('You are already clocked out for the day.', 'Ya tienes salida del día.');
+        return;
+      }
+      pb.disabled = false;
+    }
     if (dir === 'out' && await moverChecklistNeeded() && !(await moverChecklist())) return;
     // 🎹 today's 1st / 2nd tunings still in their phase (Mark 12/2)
     if (dir === 'out' && !(await tuneOutGate(pb))) return;
