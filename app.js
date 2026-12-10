@@ -2328,7 +2328,10 @@ function tuneOutFromCal(events) {
     // (hand-typed ones drop the colon: "Tuning Hailun 121 … #328878", 12/2)
     const isReq = /^\s*tuning\b/i.test(t);
     const cut = t.lastIndexOf(' - ');
-    const m =!isReq && cut > 0 ? /^\s*(1st|2nd)\s+tuning\b/i.exec(t.slice(cut + 3)) : null;
+    // …and hand-typed "1st Tuning: 1886 Conover Bros. Upright 4329" (Mark 12/10:
+    // Conover 4329's 12/4 tuning was never asked about)
+    const m = isReq ? null : (cut > 0 ? /^\s*(1st|2nd)\s+tuning\b/i.exec(t.slice(cut + 3)) : null)
+      || /^\s*(1st|2nd)\s+tuning\s*:/i.exec(t);
     if (!isReq && !m) continue;
     for (const p of calTitlePianos(t)) {
       const ph = String(p.phase || '').trim();
@@ -2337,7 +2340,15 @@ function tuneOutFromCal(events) {
       const k = p.serial + '|' + ph;
       if (seen[k] || asked[k]) continue;
       seen[k] = 1;
-      const next = qcNextPhase(p, ph);
+      // skip phases the card already marks done (Mark 12/10: Hallet Davis 22947
+      // was refinished first, so 1st Tuning → QC & Assembly, not Refinishing)
+      const doneL = String(p.phasesDone || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const seqT = pianoPhases(p) || PHASES;
+      let next = '';
+      for (let ni = seqT.indexOf(ph) + 1; ni > 0 && ni < seqT.length; ni++) {
+        if (!doneL.includes(String(seqT[ni]).toLowerCase())) { next = seqT[ni]; break; }
+      }
+      if (!next) next = qcNextPhase(p, ph);
       if (!next) continue;
       out.push({p, phase: ph, next, when: fmtT(e.start) + '–' + fmtT(e.end)});
     }
