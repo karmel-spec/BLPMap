@@ -805,6 +805,18 @@ function taskCellMarks(p, key, names) {
   out.rest = out.rest.replace(/\s*·\s*/g, ' ').replace(/\s+/g, ' ').trim();
   return out;
 }
+// a saved Decals / Bass strings pick (Mark 12/10, M&H 75866): the card kept the
+// piano it was opened with, but the 1-minute data refresh had swapped in a new
+// copy while the order-date box was open — the redraw read that copy, which
+// didn't have the save yet, and the dropdown fell back to "— choose —".
+// Write the value to both copies and hold it until the feed catches up.
+function applyTaskCell(p, key, val) {
+  const cur = (S.data && S.data.pianos || []).find(x => x.row === p.row);
+  for (const o of new Set([p, cur].filter(Boolean))) { o.tasks = o.tasks || {}; o.tasks[key] = val; }
+  const te = pendingEdits.get(p.row) || {};
+  te.taskCells = {...(te.taskCells || {}), [key]: val};
+  pendingEdits.set(p.row, te);
+}
 function taskCellValue(marks, names) {
   return names.map(n => marks[n] ? n + (marks[n] === '✓' ? '' : ' ' + marks[n]) : '')
     .concat(marks.rest).filter(Boolean).join(' · ');
@@ -8246,8 +8258,7 @@ function wirePop(p) {
           serial: p.serial, row: p.row, value: val, ...authFields()})});
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || 'failed');
-      p.tasks = p.tasks || {}; p.tasks[key] = val;
-      { const te = pendingEdits.get(p.row) || {}; te.taskCells = {...(te.taskCells || {}), [key]: val}; pendingEdits.set(p.row, te); }
+      applyTaskCell(p, key, val);
       openPop(p.row, S.popAnchor, true);
     } catch (e) { msg.textContent = '✗ ' + e.message; }
   };
@@ -8285,8 +8296,7 @@ function wirePop(p) {
           serial: p.serial, row: p.row, value: val, ...authFields()})});
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || 'failed');
-      p.tasks = p.tasks || {}; p.tasks[key] = val;
-      { const te = pendingEdits.get(p.row) || {}; te.taskCells = {...(te.taskCells || {}), [key]: val}; pendingEdits.set(p.row, te); }
+      applyTaskCell(p, key, val);
       openPop(p.row, S.popAnchor, true);
     } catch (e) { msg.textContent = '✗ ' + e.message; }
   };
