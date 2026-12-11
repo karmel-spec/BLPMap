@@ -61,6 +61,9 @@ const WR_T = {
   pa_checking: ['Checking the piano cards…', 'Revisando las tarjetas de los pianos…'],
   pa_head: ['<b>Before you submit…</b> these pianos are marked ✓ Completed, but their card has not moved on. Advance each one on its card, or pick why it stays.', '<b>Antes de enviar…</b> estos pianos están marcados ✓ Terminado, pero su tarjeta no ha avanzado. Avanza cada uno en su tarjeta, o elige por qué se queda.'],
   pa_still: ['still in', 'sigue en'],
+  // Mark 12/10 (Alex, Emerson 67052): he had moved it Restringing → Chip Tuning that
+  // day, read "still in Chip Tuning" as the restringing, and answered "I already advanced it"
+  pa_moved: ['you moved it on from %1 to <b>%2</b> this week — is the %2 work done too?', 'esta semana lo pasaste de %1 a <b>%2</b> — ¿también está terminado el trabajo de %2?'],
   pa_keytops: ['Keytops are not marked <b>Done</b> on the card — take the keytop photo and set Keytops → Done', 'Las teclas no están marcadas <b>Done</b> en la tarjeta — toma la foto y pon Keytops → Done'],
   pa_open: ['Open its card →', 'Abrir su tarjeta →'],
   pa_pick: ['…or pick why it stays as it is', '…o elige por qué se queda así'],
@@ -526,7 +529,18 @@ function wrPaDecide(items, pianos, events, tl, opts) {
     if (works.length) stuck = works.some(same);
     else stuck = (tl || []).some(r => r && !r.voided && r.phase && wrPaTechEq(r.tech, me) && new Date(r.start).getTime() >= monMs
       && wrPaFindPiano(pianos, r.serial) === p && wrPaNorm(r.phase) === wrPaNorm(cur));
-    if (stuck) out.push({id: it.id, label: it.piano, serial: p.serial, kind: 'phase', phase: cur});
+    if (!stuck) return;
+    // an EARLIER phase of this piano clocked by me this week = I already moved it on
+    // once; say so, so the question reads as the next step, not the one just done
+    const seq = (typeof pianoPhases === 'function' && pianoPhases(p)) || PHASES;
+    const ci = seq.indexOf(cur);
+    let prev = '';
+    (tl || []).forEach(r => {
+      if (!r || r.voided || !r.phase || !wrPaTechEq(r.tech, me) || new Date(r.start).getTime() < monMs || wrPaFindPiano(pianos, r.serial) !== p) return;
+      const pi = seq.findIndex(s => wrPaNorm(s) === wrPaNorm(r.phase));
+      if (pi >= 0 && ci > pi && (!prev || pi > seq.indexOf(prev))) prev = seq[pi];
+    });
+    out.push({id: it.id, label: it.piano, serial: p.serial, kind: 'phase', phase: cur, prev});
   });
   return out;
 }
@@ -573,7 +587,7 @@ function wrPaShow(list) {
       const picked = it.paWhy || ''; const known = opts.some(w => w[0] === picked);
       return `<div class="parow" data-id="${esc(String(x.id))}" data-serial="${esc(String(x.serial))}">
         <b>${esc(x.label)}</b>
-        <span class="pawhere">${x.kind === 'keytops' ? wt('pa_keytops') : `${wt('pa_still')} <b>${esc(x.phase)}</b>`}</span>
+        <span class="pawhere">${x.kind === 'keytops' ? wt('pa_keytops') : x.prev ? wt('pa_moved', esc(x.prev), esc(x.phase)) : `${wt('pa_still')} <b>${esc(x.phase)}</b>`}</span>
         <button class="wrbtn2 paopen">${wt('pa_open')}</button>
         <select class="pawhy"><option value="">${wt('pa_pick')}</option>
           ${opts.map(w => `<option value="${esc(w[0])}"${picked === w[0] ? ' selected' : ''}>${esc(w[sp])}</option>`).join('')}
