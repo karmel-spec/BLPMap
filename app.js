@@ -1178,7 +1178,10 @@ function queueItems(key) {
   // a ⚡ ASAP mark not yet placed by hand goes straight to the top; once a
   // manager drags the list, their order wins (tuning queue, Brigham 10/9)
   const rank = (it, i) => pos.has(qn(it.serial)) ? pos.get(qn(it.serial)) : (it.asap ? -1e6 + i : 1e6 + i);
-  return items.map((it, i) => ({it, r: rank(it, i)})).sort((a, b) => a.r - b.r).map(x => x.it);
+  // 🚀 rush fee (Mark 12/15): rush pianos lead every queue box, oldest rush first
+  items.forEach(it => { if (rushOn(it.p)) it.main = '<span class="rushtag" title="Rush fee">🚀</span> ' + it.main; });
+  return items.map((it, i) => ({it, r: rank(it, i), ru: rushAt(it.p)}))
+    .sort((a, b) => (a.ru ? 0 : 1) - (b.ru ? 0 : 1) || a.ru.localeCompare(b.ru) || a.r - b.r).map(x => x.it);
 }
 async function qordSave(key, order, manual) {
   const wa = authFields();
@@ -1687,6 +1690,18 @@ function soldBadge(p, cx, cy, sc) {
 // row sitting in the PENDING SHOPWORK section (Melissa 9/12, request
 // 091226terry35: dragging the row there is the natural gesture and should be
 // enough). "Queue Approved" in the status wins either way.
+/* 🚀 RUSH FEE (Mark 12/15, Steinway 37055): the Piano Log's RUSH FEE cell —
+ * "yyyy-MM-dd by <name>", set from the card by owners / managers. A rush piano
+ * goes right after the ⭐ hand pins in every queue, oldest rush first, until
+ * it is delivered. */
+function rushOn(p) {
+  return !!p && !!String(p.rush || '').trim() && p.active !== false && !/^delivered$/i.test(String(p.phase || '').trim());
+}
+function rushAt(p) { return rushOn(p) ? String(p.rush).trim().slice(0, 10) : ''; }
+function rushSince(p) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String((p && p.rush) || '').trim());
+  return m ? Number(m[2]) + '/' + Number(m[3]) : '';
+}
 function preQueue(p) {
   const st = String(p.status || '');
   if (/queue approved/i.test(st)) return false;
@@ -7761,6 +7776,11 @@ function popHTML(p) {
       ? `<div class="impnote">❗ <b>IMPORTANT</b> <span class="imptxt">${esc(p.importantNote)}</span>
            <button class="impedit" title="edit / clear">✎</button><span class="impmsg"></span></div>`
       : `<div class="impadd"><button class="impedit">❗ Add IMPORTANT note</button><span class="impmsg"></span></div>`) : ''}
+    ${p.serial ? (rushOn(p)
+      ? `<div class="rushbanner" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;padding:6px 10px;margin:6px 0;font-size:13px;color:#8a4b08">🚀 <b>RUSH FEE</b> — goes first in every queue (after ⭐ pins) until delivery${rushSince(p) ? ` <span style="color:#a07a4f">· since ${esc(rushSince(p))}</span>` : ''}
+           ${(isTimelogAdmin() || isOwner()) ? `<button class="rushset" data-on="0" style="margin-left:6px;font-size:11.5px">Turn off</button>` : ''}<span class="rushmsg"></span></div>`
+      : ((isTimelogAdmin() || isOwner()) && p.active !== false && !/^delivered$/i.test(String(p.phase || '').trim())
+        ? `<div class="rushadd"><button class="rushset" data-on="1" title="the client paid a rush fee — this piano goes first in every queue until it is delivered">🚀 Rush fee</button><span class="rushmsg"></span></div>` : '')) : ''}
     ${p.serial ? (() => {
       // at-a-glance status strip (Brigham 9/3): current phase + wait note +
       // check-back + freshest phase note, visible without scrolling
@@ -8431,6 +8451,29 @@ function wirePop(p) {
       p.importantNote = val;
       openPop(p.row, S.popAnchor, true);
     } catch (e) { if (msg) msg.textContent = ' ✗ ' + e.message; }
+  };
+  // 🚀 rush fee on / off (Mark 12/15) — owners / managers, bridge setrush
+  const rushBtn = pop.querySelector('.rushset');
+  if (rushBtn) rushBtn.onclick = async ev => {
+    ev.stopPropagation(); popPinned = true;
+    const on = rushBtn.dataset.on === '1';
+    const msg = pop.querySelector('.rushmsg');
+    const wa = writeAuth();
+    if (!wa.ok) { if (msg) msg.textContent = ' sign in with Google first'; return; }
+    if (!confirm(on ? 'Rush fee on ' + (p.serial || 'this piano') + '?\n\nIt goes right after the ⭐ top-priority pins in every queue — hardware, plate screws, Shop Queue, tunings, the Planner — and leads both morning briefs until it is delivered.'
+      : 'Turn the rush fee OFF for ' + (p.serial || 'this piano') + '?')) return;
+    rushBtn.disabled = true;
+    if (msg) msg.textContent = ' saving…';
+    try {
+      const r = await bridgeFetch(BRIDGE_URL, {method: 'POST', redirect: 'follow',
+        headers: {'content-type': 'text/plain;charset=utf-8'},
+        body: JSON.stringify({pin: wa.pin, action: 'setrush', serial: p.serial, row: p.row, on, ...authFields()})});
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'failed');
+      const cur = (S.data && S.data.pianos || []).find(x => x.row === p.row);
+      for (const o of new Set([p, cur].filter(Boolean))) o.rush = j.value || '';
+      openPop(p.row, S.popAnchor, true);
+    } catch (e) { rushBtn.disabled = false; if (msg) msg.textContent = ' ✗ ' + e.message; }
   };
   // 📝 Activity & Notes — general per-piano notes + the activity log
   const loadActivity = async () => {

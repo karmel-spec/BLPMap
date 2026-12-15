@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-07.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-15.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -720,7 +720,8 @@ function scheduleTuning_(req) {
   // a 1st / 2nd Tuning after shop work is shopwork whatever the section — BLP-owned and
   // consignment pianos after a refurb (Mark 11/13, Baldwin 167698)
   var kOpt = {shopwork: /^(1st|2nd) tuning$/i.test(String(req.phase || '').trim())
-    || (!!req.shopwork && !SALE_PH.test(String(req.phase || '').trim())), phase: String(req.phase || '')};
+    || (!!req.shopwork && !SALE_PH.test(String(req.phase || '').trim())), phase: String(req.phase || ''),
+    rush: !!rushCell_(sh, found.row)};
   var slot = techId === TUNING_CAL ? korbanSlot_(searchCal, tz, kOpt) : openGap_(searchCal, tz, techName);
   // Korban's shop-work tuning: "<piano> <serial> - 1st Tuning" (Mark 12/3)
   var shopTitle = '';
@@ -902,6 +903,8 @@ function heldReleased_(y, tz, now) {
 }
 // which slot indexes a request may take that day
 function korbanSlotIdx_(opt, y, dow, tz, now) {
+  // 🚀 a rush piano takes his next open slot of either kind, held ones too (Mark 12/15)
+  if (opt && opt.rush) return [0, 1];
   var held = dow >= 4 && !heldReleased_(y, tz, now);
   if (!opt || !opt.shopwork) return held ? [0] : (dow >= 4 ? [0, 1] : [0]);
   if (held && !/^1st tuning$/i.test(String(opt.phase || '').trim())) return [];
@@ -1004,6 +1007,30 @@ function fillHeldTunings_(req) {
           return sec != null && !/SHOPWORK/i.test(sec);
         }).sort(function (a, b) { return a.getStartTime() - b.getStartTime(); });
       } catch (eL) { qErr = qErr || ('calendar read: ' + String(eL).slice(0, 100)); }
+      // 🚀 a rush piano's later tuning (any kind, shop work too) moves up first,
+      // oldest rush first (Mark 12/15); deliveries and concerts keep their timing
+      try {
+        var rushSer = [];
+        dj.pianos.forEach(function (p) { if (p.serial && rushActive_(p)) rushSer.push({sn: String(p.serial).trim(), at: String(p.rush).slice(0, 10)}); });
+        rushSer.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+        if (rushSer.length) {
+          var rushOf = function (t) {
+            for (var ri = 0; ri < rushSer.length; ri++) {
+              var esc = rushSer[ri].sn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              if (new RegExp('(^|[^A-Za-z0-9])' + esc + '([^A-Za-z0-9]|$)', 'i').test(t)) return ri;
+            }
+            return -1;
+          };
+          var rl = master.getEvents(open[0].start, new Date(now.getTime() + 42 * 86400000)).filter(function (ev) {
+            var t = ev.getTitle() || '', d = ev.getDescription() || '';
+            if (!/tun(e|ing)/i.test(t) || /deliver|concert|recital|moving|pick ?up/i.test(t + ' ' + d)) return false;
+            return rushOf(t) >= 0;
+          }).sort(function (a, b) { return (rushOf(a.getTitle()) - rushOf(b.getTitle())) || (a.getStartTime() - b.getStartTime()); });
+          var rSeen = {};
+          rl.forEach(function (ev) { rSeen[ev.getId()] = 1; });
+          later = rl.concat(later.filter(function (ev) { return !rSeen[ev.getId()]; }));
+        }
+      } catch (eRu) { qErr = qErr || ('rush read: ' + String(eRu).slice(0, 100)); }
     }
     var rest = [];
     for (var i = 0; i < open.length; i++) {
@@ -2036,6 +2063,7 @@ function doPost(e) {
     // correct the date on one ACTIVITY LOG line (Mark 11/20: Meister 128210's
     // DHRT → Refinishing was recorded the day he changed the card, weeks late)
     if (req.action === 'phasefix') return json_(phaseFix_(req, who));   // Mark 12/4 (Lester 39753)
+    if (req.action === 'setrush') return json_(setRush_(req, who));   // 🚀 rush fee (Mark 12/15, Steinway 37055)
     if (req.action === 'actlogdate') {
       return json_(actLogDate_(req, who));
     }
@@ -9289,6 +9317,52 @@ function schedRulesSheet_() {
  * change line, none of setphase's side effects (no texts, client email, plate
  * rule). Guarded: that line must read exactly req.expect and end in the
  * card's current phase. Audit line "Phase corrected". dryrun previews. */
+/* 🚀 RUSH FEE (Mark 12/15, Steinway 37055): a piano whose client paid a rush fee
+ * goes right after the hand-pinned ⭐ top priorities in every queue — Korban's
+ * hardware queue and plate screws, the Shop Queue, his tuning slots, the
+ * Planner — and leads both morning briefs, until it is delivered. The Piano
+ * Log column RUSH FEE holds "yyyy-MM-dd by <name>" (blank = no rush); the date
+ * orders two rushes, oldest first. Set from the card by owners / managers.
+ * req: {serial, row?, on: true|false} */
+function setRush_(req, who) {
+  if (!timelogAdmin_(req._g)) return {error: 'Only owners and the shop managers can set a rush fee (Google sign-in required).'};
+  var sh = pianoSheet_(SpreadsheetApp.openById(PIANO_LOG_ID));
+  var found = findPiano_(sh, req.serial, req.row);
+  if (found.error) return found;
+  var last = sh.getLastColumn();
+  var hdr = sh.getRange(2, 1, 1, last).getValues()[0], col = -1;
+  for (var c = 0; c < hdr.length; c++) { if (String(hdr[c] || '').trim().toUpperCase() === 'RUSH FEE') { col = c + 1; break; } }
+  if (col < 0) {
+    if (!req.on) return {ok: true, row: found.row, summary: found.summary, value: ''};
+    sh.getRange(2, last + 1).setValue('RUSH FEE');
+    col = last + 1;
+  }
+  var cur = String(sh.getRange(found.row, col).getValue() || '').trim();
+  // already on: keep its first date (it orders the rushes)
+  if (req.on && cur) return {ok: true, already: true, row: found.row, summary: found.summary, value: cur};
+  if (!req.on && !cur) return {ok: true, row: found.row, summary: found.summary, value: ''};
+  var val = req.on ? Utilities.formatDate(new Date(), 'America/Denver', 'yyyy-MM-dd') + ' by '
+    + String(who || '').replace(/\s*<.*$/, '').trim() : '';
+  sh.getRange(found.row, col).setValue(val);
+  logAct_(who, req.on ? 'Rush fee on' : 'Rush fee off', found.summary || req.serial, val || '(cleared)');
+  return {ok: true, row: found.row, summary: found.summary, value: val};
+}
+// a rush counts until the piano is delivered (rows below the SOLD divider are inactive)
+function rushActive_(p) {
+  return !!p && !!String(p.rush || '').trim() && p.active !== false
+    && !/^delivered$/i.test(String(p.phase || '').trim());
+}
+// the card's RUSH FEE cell, read straight from the sheet (tuning bookings)
+function rushCell_(sh, row) {
+  try {
+    var hdr = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0];
+    for (var c = 0; c < hdr.length; c++) {
+      if (String(hdr[c] || '').trim().toUpperCase() === 'RUSH FEE') return String(sh.getRange(row, c + 1).getValue() || '').trim();
+    }
+  } catch (eR) {}
+  return '';
+}
+
 function phaseFix_(req, who) {
   var g = req._g;
   if (!timelogAdmin_(g)) return {error: 'Only owners and the shop managers can correct a phase change (Google sign-in required).'};
@@ -10033,6 +10107,12 @@ function buildShopManagerReport_(dayOffset) {
     if (want.length) R.adminDrift.push({p: p, want: want});
   });
 
+  // 🚀 rush fee (Mark 12/15): top of both briefs, oldest rush first, until delivered
+  R.rush = pianos.filter(rushActive_).sort(function (a, b) {
+    var x = String(a.rush).slice(0, 10), y = String(b.rush).slice(0, 10);
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+
   // shop work finished — these sit with admin now (Mark 9/16)
   R.exitPrep = pianos.filter(function (p) {
     return String(p.phase || '').trim() === 'Exit Prep - Admin';
@@ -10377,6 +10457,15 @@ function shopManagerHtml_(R) {
     + gapList_(R.noCab));
   if (gaps.length) { sec('⚠️', 'Data gaps', null, 'Small fixes that keep the map and reports honest.'); ul(gaps); }
 
+  if (R.rush && R.rush.length) {
+    sec('🚀', 'Rush fee — these go first', R.rush.length,
+      'The client paid a rush fee. These go right after any ⭐ top-priority pin in every queue until delivery.');
+    ul(R.rush.map(function (p) {
+      return ref(p) + '<br>' + pill('IN ' + (p.phase || '—'), '#fdf3ec', '#8a6a00')
+        + ' <span style="font-size:12px;color:#8a847b">rush since ' + esc_(String(p.rush).replace(/^(\d{4})-(\d{2})-(\d{2})/, function (m0, y4, mo, d2) { return Number(mo) + '/' + Number(d2); })) + '</span>';
+    }));
+  }
+
   if (R.exitPrep && R.exitPrep.length) {
     sec('📋', 'Exit Prep — with admin now', R.exitPrep.length,
       'Shop work is finished on these. They are waiting on admin to close out and schedule delivery.');
@@ -10476,7 +10565,7 @@ function shopManagerHtml_(R) {
   // section order (Walter 10/14). Sections not listed keep their old order
   // after these; the reports list and footer stay last.
   // Exit Prep moved to the very top (Mark 12/4)
-  var ORDER = ['Exit Prep', 'Morning Standup', 'Clock follow-ups', 'Time off', 'Delivery Forecasting', 'Card notes waiting', 'Data gaps', 'Phase looks stale', 'Phase advances',
+  var ORDER = ['Rush fee', 'Exit Prep', 'Morning Standup', 'Clock follow-ups', 'Time off', 'Delivery Forecasting', 'Card notes waiting', 'Data gaps', 'Phase looks stale', 'Phase advances',
                'Paused, waiting', 'Pianos with no phase', 'Housekeeping', 'New in the apps'];
   var LAST = 'All Store Map reports';
   var rank = function (key) {
@@ -10711,6 +10800,16 @@ function adminBriefHtml_(R) {
     + '</div>');
   H.push('<div style="border:1.5px solid #121212;border-top:none;border-radius:0 0 8px 8px;padding:16px 18px">');
   var tocInsertAt = H.length;
+
+  // 🚀 rush-fee pianos lead the admin brief too (Mark 12/15)
+  if (R.rush && R.rush.length) {
+    sec('🚀', 'Rush fee — these go first', R.rush.length,
+      'The client paid a rush fee. The shop works these first; delivery planning too.');
+    ul(R.rush.map(function (p) {
+      return ref(p) + ' <span style="font-size:12px;color:#8a847b">· ' + esc_(p.phase || '—') + ' · rush since '
+        + esc_(String(p.rush).replace(/^(\d{4})-(\d{2})-(\d{2})/, function (m0, y4, mo, d2) { return Number(mo) + '/' + Number(d2); })) + '</span>';
+    }));
+  }
 
   // 📋 Exit Prep at the TOP of the admin brief (Mark 12/4): shop work is done,
   // admin closes out + schedules delivery; same list as the shop brief's
