@@ -22368,7 +22368,11 @@ async function renderBuffing(force) {
                : `<button class="bufgo" data-k="${k}" data-op="screws" ${busy ? 'disabled' : ''}>${busy ? '…' : 'Screws done'}</button>`}</div>`;
   };
   // a piano pinned by hand (Mark 12/3: Steinway 189150, casters only) shows its note
-  const pill = h => h.pinned ? `<span class="bufpill" style="background:#fde8e8;color:#9e2020">⭐ ${esc(h.note || 'buff only')}</span>`
+  // a rush-fee pin (Mark 12/15, Steinway 37055) says so on the Top priority line, not in the finish box
+  const rushPin = h => !!h.rush || /rush\s*fee/i.test(String(h.note || ''));
+  const pinNote = h => String(h.note || '').replace(/\s*[—–-]*\s*rush\s*fee\s*(applied)?\s*/ig, ' ').trim()
+    || (h.kind === 'ship' ? h.finish || '' : '') || 'buff only';
+  const pill = h => h.pinned ? `<span class="bufpill" style="background:#fde8e8;color:#9e2020">⭐ ${esc(pinNote(h))}</span>`
     : h.kind === 'ship' ? `<span class="bufpill bufship">${esc(h.finish)}</span>`
     : h.kind === 'buff' ? `<span class="bufpill">${h.refurb ? 'Refurb · buff only, no electroplating' : 'No plating · buff only'}</span>` : '<span class="bufpill bufunset">Finish not set</span>';
   const hwRow = (h, i) => {
@@ -22377,7 +22381,7 @@ async function renderBuffing(force) {
     return `<div class="bufrow${h.done ? ' bufdone' : ''}">
       <div class="buft"><div class="bufl"><a href="#piano=${encodeURIComponent(h.serial)}" class="bufpiano">${esc(h.label)}</a> ${pill(h)}</div>
         ${h.kind === 'unset' ? '<div class="bufs">set the plating finish on the card first</div>' : ''}
-        ${h.pinned ? `<div class="bufs" style="color:#9e2020;font-weight:700">⭐ Top priority${h.addedBy ? ' — added by ' + who(h.addedBy) : ''} · ${esc(h.phase || '')}
+        ${h.pinned ? `<div class="bufs" style="color:#9e2020;font-weight:700">⭐ Top priority${rushPin(h) ? ' — customer paid rush fee' : h.addedBy ? ' — added by ' + who(h.addedBy) : ''} · ${esc(h.phase || '')}
           ${canAdd && !h.done ? `<button class="bufunpin" data-k="${k}" style="margin-left:6px;font-size:11px;padding:1px 8px;border:1px solid #d9b3b3;border-radius:10px;background:#fff;color:#9e2020;cursor:pointer" ${BUF.busy.has('rm' + k) ? 'disabled' : ''}>${BUF.busy.has('rm' + k) ? '…' : 'Remove'}</button>` : ''}</div>` : ''}
         ${BUF.err[k] ? `<div class="bufs buferr">✗ ${esc(BUF.err[k])}</div>` : ''}</div>
       ${h.done ? `<span class="bufok">✓ ${esc(h.done)} <button class="bufundo" data-k="${k}" ${busy ? 'disabled' : ''}>undo</button></span>`
