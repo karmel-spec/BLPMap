@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-15.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-15.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -9324,8 +9324,14 @@ function schedRulesSheet_() {
  * Log column RUSH FEE holds "yyyy-MM-dd by <name>" (blank = no rush); the date
  * orders two rushes, oldest first. Set from the card by owners / managers.
  * req: {serial, row?, on: true|false} */
+// owners, managers and admins (Mark 12/15) — the same people the Map's queue editors list allows
+var RUSH_ADMIN_EMAILS = ['melissa@brighamlarsonpianos.com', 'alisa@brighamlarsonpianos.com', 'walter@brighamlarsonpianos.com'];
+function rushEditor_(g) {
+  if (timelogAdmin_(g) || payrollAdmin_(g) || settingsAdmin_(g)) return true;
+  return !!(g && g.email && RUSH_ADMIN_EMAILS.indexOf(String(g.email).toLowerCase()) >= 0);
+}
 function setRush_(req, who) {
-  if (!timelogAdmin_(req._g)) return {error: 'Only owners and the shop managers can set a rush fee (Google sign-in required).'};
+  if (!rushEditor_(req._g)) return {error: 'Only owners, managers and admins can set a rush fee (Google sign-in required).'};
   var sh = pianoSheet_(SpreadsheetApp.openById(PIANO_LOG_ID));
   var found = findPiano_(sh, req.serial, req.row);
   if (found.error) return found;
