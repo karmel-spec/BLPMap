@@ -7663,7 +7663,7 @@ function popHTML(p) {
       <span class="trkchips">${[['Yes', '1'], ['No', '0']].map(([v, d]) =>
         `<button class="trk rushset ${(d === '1') === on ? 'on' : ''} ${d === '1' && auto ? 'derived' : ''}" data-on="${d}" ${can ? '' : 'disabled'}>${v}</button>`).join('')}
       </span></div>
-      ${auto ? `<div class="ktplan">↳ from the Piano Log: “${esc(String(p.rush).replace(/^piano log:\s*/i, ''))}”${can ? ' — tap Yes to confirm or No if it no longer applies' : ''}</div>`
+      ${auto ? `<div class="ktplan" title="the Piano Log says “${esc(String(p.rush).replace(/^piano log:\s*/i, ''))}”">↳ from the Piano Log</div>`
         : on && rushSince(p) ? `<div class="ktplan">↳ 🚀 since ${esc(rushSince(p))}</div>` : ''}
       <div class="rushmsg phmsg"></div>`;
   })();
