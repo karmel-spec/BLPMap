@@ -8548,8 +8548,9 @@ function wirePop(p) {
     setMedia(p, b.dataset.f, pop, !!b.dataset.skip);
   });
   // .cfpill / .cfother share the .trk look but save Keys / Plating finish —
-  // without this exclusion a tap re-saved the track instead (fixed 10/23)
-  pop.querySelectorAll('.trk:not(.dn):not(.typebtn):not(.cfpill):not(.cfother)').forEach(b => b.onclick = ev => {
+  // without this exclusion a tap re-saved the track instead (fixed 10/23;
+  // the 🚀 Rush fee? Yes / No too, Mark 12/15 — Kimball 113288)
+  pop.querySelectorAll('.trk:not(.dn):not(.typebtn):not(.cfpill):not(.cfother):not(.rushset)').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     if (b.dataset.t === 'Misc' && !b.classList.contains('on')) { openMiscModal(p, pop); return; }
     toggleTrack(p, b.dataset.t, pop);
