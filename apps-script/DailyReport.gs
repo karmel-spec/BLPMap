@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-15.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-15.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -9344,27 +9344,57 @@ function setRush_(req, who) {
     col = last + 1;
   }
   var cur = String(sh.getRange(found.row, col).getValue() || '').trim();
+  var curYes = !!cur && !/^no\b/i.test(cur), curNo = /^no\b/i.test(cur);
   // already on: keep its first date (it orders the rushes)
-  if (req.on && cur) return {ok: true, already: true, row: found.row, summary: found.summary, value: cur};
-  if (!req.on && !cur) return {ok: true, row: found.row, summary: found.summary, value: ''};
-  var val = req.on ? Utilities.formatDate(new Date(), 'America/Denver', 'yyyy-MM-dd') + ' by '
-    + String(who || '').replace(/\s*<.*$/, '').trim() : '';
+  if (req.on && curYes) return {ok: true, already: true, row: found.row, summary: found.summary, value: cur};
+  if (!req.on && curNo) return {ok: true, already: true, row: found.row, summary: found.summary, value: ''};
+  // No is written as "No by <name>" (Mark 12/15) so the Piano Log's own RUSH
+  // wording (OWNER / IMPORTANT NOTES) can't switch it back on
+  var by = String(who || '').replace(/\s*<.*$/, '').trim();
+  var val = req.on ? Utilities.formatDate(new Date(), 'America/Denver', 'yyyy-MM-dd') + ' by ' + by : 'No by ' + by;
   sh.getRange(found.row, col).setValue(val);
-  logAct_(who, req.on ? 'Rush fee on' : 'Rush fee off', found.summary || req.serial, val || '(cleared)');
-  return {ok: true, row: found.row, summary: found.summary, value: val};
+  logAct_(who, req.on ? 'Rush fee on' : 'Rush fee off', found.summary || req.serial, val);
+  return {ok: true, row: found.row, summary: found.summary, value: req.on ? val : '', cell: val};
+}
+// same rule as the parser's rushValue (pianolog-parse.cjs): the RUSH FEE cell
+// wins ("No …" = no); blank → the office's RUSH wording in OWNER / IMPORTANT NOTES
+function rushValue_(cell, owner, imp) {
+  var c = String(cell || '').trim();
+  if (/^no\b/i.test(c)) return '';
+  if (c) return c;
+  var ts = [String(owner || ''), String(imp || '')];
+  for (var i = 0; i < ts.length; i++) {
+    var t = ts[i];
+    if (!/\brush\b/i.test(t) || /\bno\s+rush\b|\bnot\s+(a\s+)?rush\b/i.test(t)) continue;
+    var m = /(?:[A-Z0-9][A-Z0-9 \/&✓-]*)?\bRUSH\b[A-Z0-9 \/&✓-]*/.exec(t);
+    return 'Piano Log: ' + (m ? m[0] : 'rush').replace(/\s+[A-Z]$/, '').replace(/\s+/g, ' ').trim().slice(0, 50);
+  }
+  return '';
+}
+// "rush since 12/15" or "rush fee in the Piano Log" (briefs)
+function rushSinceTxt_(p) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String((p && p.rush) || ''));
+  return m ? 'rush since ' + Number(m[2]) + '/' + Number(m[3]) : 'rush fee in the Piano Log';
 }
 // a rush counts until the piano is delivered (rows below the SOLD divider are inactive)
 function rushActive_(p) {
   return !!p && !!String(p.rush || '').trim() && p.active !== false
     && !/^delivered$/i.test(String(p.phase || '').trim());
 }
-// the card's RUSH FEE cell, read straight from the sheet (tuning bookings)
+// the piano's rush, read straight from the sheet (tuning bookings): RUSH FEE
+// cell, else OWNER (col B) / IMPORTANT NOTES wording
 function rushCell_(sh, row) {
   try {
-    var hdr = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0];
+    var last = sh.getLastColumn();
+    var hdr = sh.getRange(2, 1, 1, last).getValues()[0];
+    var vals = sh.getRange(row, 1, 1, last).getValues()[0];
+    var cell = '', imp = '';
     for (var c = 0; c < hdr.length; c++) {
-      if (String(hdr[c] || '').trim().toUpperCase() === 'RUSH FEE') return String(sh.getRange(row, c + 1).getValue() || '').trim();
+      var h = String(hdr[c] || '').trim().toUpperCase();
+      if (h === 'RUSH FEE') cell = vals[c];
+      else if (h === 'IMPORTANT NOTES' || h === 'IMPORTANT NOTE') imp = vals[c];
     }
+    return rushValue_(cell, vals[1], imp);
   } catch (eR) {}
   return '';
 }
@@ -10468,7 +10498,7 @@ function shopManagerHtml_(R) {
       'The client paid a rush fee. These go right after any ⭐ top-priority pin in every queue until delivery.');
     ul(R.rush.map(function (p) {
       return ref(p) + '<br>' + pill('IN ' + (p.phase || '—'), '#fdf3ec', '#8a6a00')
-        + ' <span style="font-size:12px;color:#8a847b">rush since ' + esc_(String(p.rush).replace(/^(\d{4})-(\d{2})-(\d{2})/, function (m0, y4, mo, d2) { return Number(mo) + '/' + Number(d2); })) + '</span>';
+        + ' <span style="font-size:12px;color:#8a847b">' + esc_(rushSinceTxt_(p)) + '</span>';
     }));
   }
 
@@ -10812,8 +10842,8 @@ function adminBriefHtml_(R) {
     sec('🚀', 'Rush fee — these go first', R.rush.length,
       'The client paid a rush fee. The shop works these first; delivery planning too.');
     ul(R.rush.map(function (p) {
-      return ref(p) + ' <span style="font-size:12px;color:#8a847b">· ' + esc_(p.phase || '—') + ' · rush since '
-        + esc_(String(p.rush).replace(/^(\d{4})-(\d{2})-(\d{2})/, function (m0, y4, mo, d2) { return Number(mo) + '/' + Number(d2); })) + '</span>';
+      return ref(p) + ' <span style="font-size:12px;color:#8a847b">· ' + esc_(p.phase || '—') + ' · '
+        + esc_(rushSinceTxt_(p)) + '</span>';
     }));
   }
 

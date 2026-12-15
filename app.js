@@ -7656,12 +7656,15 @@ function popHTML(p) {
   // a Yes / No row like Refinishing? (Mark 12/15); only owners, managers and admins can change it
   const rushAddBtn = (() => {
     const on = rushOn(p), can = rushEditor();
+    // auto Yes from the Piano Log's own RUSH wording (OWNER / IMPORTANT NOTES) — parser rushValue
+    const auto = on && /^piano log:/i.test(String(p.rush || '').trim());
     if (!on && !(p.active !== false && !/^delivered$/i.test(String(p.phase || '').trim()))) return '';
     return `<div class="row trkrow" title="the client paid a rush fee — the piano goes first in every queue (after ⭐ pins) until it is delivered${can ? '' : ' · only owners, managers and admins can change it'}">Rush fee?
       <span class="trkchips">${[['Yes', '1'], ['No', '0']].map(([v, d]) =>
-        `<button class="trk rushset ${(d === '1') === on ? 'on' : ''}" data-on="${d}" ${can ? '' : 'disabled'}>${v}</button>`).join('')}
+        `<button class="trk rushset ${(d === '1') === on ? 'on' : ''} ${d === '1' && auto ? 'derived' : ''}" data-on="${d}" ${can ? '' : 'disabled'}>${v}</button>`).join('')}
       </span></div>
-      ${on && rushSince(p) ? `<div class="ktplan">↳ 🚀 since ${esc(rushSince(p))}</div>` : ''}
+      ${auto ? `<div class="ktplan">↳ from the Piano Log: “${esc(String(p.rush).replace(/^piano log:\s*/i, ''))}”${can ? ' — tap Yes to confirm or No if it no longer applies' : ''}</div>`
+        : on && rushSince(p) ? `<div class="ktplan">↳ 🚀 since ${esc(rushSince(p))}</div>` : ''}
       <div class="rushmsg phmsg"></div>`;
   })();
   const scopeSec = p.serial ? secWrap('scope', '🧾 Scope of Work', `
@@ -7792,7 +7795,7 @@ function popHTML(p) {
            <button class="impedit" title="edit / clear">✎</button><span class="impmsg"></span></div>`
       : `<div class="impadd"><button class="impedit">❗ Add IMPORTANT note</button><span class="impmsg"></span></div>`) : ''}
     ${p.serial ? (rushOn(p)
-      ? `<div class="rushbanner" title="goes first in every queue (after ⭐ pins) until delivery" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;padding:4px 10px;margin:6px 0;font-size:13px;color:#8a4b08">🚀 <b>Rush fee</b>${rushSince(p) ? ` <span style="color:#a07a4f">· since ${esc(rushSince(p))}</span>` : ''}
+      ? `<div class="rushbanner" title="goes first in every queue (after ⭐ pins) until delivery" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;padding:4px 10px;margin:6px 0;font-size:13px;color:#8a4b08">🚀 <b>Rush fee</b>${rushSince(p) ? ` <span style="color:#a07a4f">· since ${esc(rushSince(p))}</span>` : /^piano log:/i.test(String(p.rush || '').trim()) ? ` <span style="color:#a07a4f">· from the Piano Log</span>` : ''}
            </div>`
       : '') : ''}
     ${p.serial ? (() => {
@@ -8470,7 +8473,8 @@ function wirePop(p) {
   pop.querySelectorAll('.rushset').forEach(rushBtn => rushBtn.onclick = async ev => {
     ev.stopPropagation(); popPinned = true;
     const on = rushBtn.dataset.on === '1';
-    if (on === rushOn(p)) return;   // already that answer
+    const autoYes = /^piano log:/i.test(String(p.rush || '').trim());
+    if (on === rushOn(p) && !(on && autoYes)) return;   // already that answer (an auto Yes can be confirmed)
     const msg = pop.querySelector('.rushmsg');
     const wa = writeAuth();
     if (!wa.ok) { if (msg) msg.textContent = ' sign in with Google first'; return; }
