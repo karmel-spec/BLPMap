@@ -14270,7 +14270,7 @@ function queueTable() {
   const row = p => `<tr class="mrow" data-row="${p.row}" ${p.queuePos === 1
       ? 'style="background:#eaf5ec"' : ''}>
       <td style="font-weight:800;white-space:nowrap">#${p.queuePos}${rushOn(p)
-        ? `<br><span title="customer paid a rush fee" style="font-size:10.5px;font-weight:600;color:#c0701f;letter-spacing:.3px">🚀 Rush</span>` : ''}</td>
+        ? `<br><span title="customer paid a rush fee" style="font-size:10.5px;font-weight:600;color:#c0701f;letter-spacing:.3px">Rush</span>` : ''}</td>
       <td>${esc(((p.year ? p.year + ' ' : '') + ([p.make, p.model].filter(Boolean).join(' ') || p.summary)).slice(0, 36))}<br>
           <span class="lite" style="color:#8a929a;font-size:11px">${esc(p.serial)}</span></td>
       <td>${esc(trackParts(p.track).list.join(' · ') || '—')}</td>
