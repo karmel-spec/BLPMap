@@ -7777,7 +7777,7 @@ function popHTML(p) {
            <button class="impedit" title="edit / clear">✎</button><span class="impmsg"></span></div>`
       : `<div class="impadd"><button class="impedit">❗ Add IMPORTANT note</button><span class="impmsg"></span></div>`) : ''}
     ${p.serial ? (rushOn(p)
-      ? `<div class="rushbanner" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;padding:6px 10px;margin:6px 0;font-size:13px;color:#8a4b08">🚀 <b>RUSH FEE</b> — goes first in every queue (after ⭐ pins) until delivery${rushSince(p) ? ` <span style="color:#a07a4f">· since ${esc(rushSince(p))}</span>` : ''}
+      ? `<div class="rushbanner" title="goes first in every queue (after ⭐ pins) until delivery" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;padding:4px 10px;margin:6px 0;font-size:13px;color:#8a4b08">🚀 <b>Rush fee</b>${rushSince(p) ? ` <span style="color:#a07a4f">· since ${esc(rushSince(p))}</span>` : ''}
            ${(isTimelogAdmin() || isOwner()) ? `<button class="rushset" data-on="0" style="margin-left:6px;font-size:11.5px">Turn off</button>` : ''}<span class="rushmsg"></span></div>`
       : ((isTimelogAdmin() || isOwner()) && p.active !== false && !/^delivered$/i.test(String(p.phase || '').trim())
         ? `<div class="rushadd"><button class="rushset" data-on="1" title="the client paid a rush fee — this piano goes first in every queue until it is delivered">🚀 Rush fee</button><span class="rushmsg"></span></div>` : '')) : ''}
