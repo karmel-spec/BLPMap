@@ -7650,7 +7650,11 @@ function popHTML(p) {
         ? `<div class="row trkrow" title="refurb-only and player-rebuild-only pianos get no replating (Mark 11/6)">Plating<br>finish <span class="lite" style="margin-left:8px">No replating — ${esc(String(p.track || '').trim())} only</span></div>`
         : cfPills('plateFinish', 'Plating<br>finish', 'the finish the plating shop should do (the Piano Log\u2019s Requested trim color) — Korban orders by this'))
     : '';
+  // 🚀 Rush fee switch at the top of Scope of Work (Mark 12/15); once on, the banner shows at the card's top
+  const rushAddBtn = !rushOn(p) && (isTimelogAdmin() || isOwner()) && p.active !== false && !/^delivered$/i.test(String(p.phase || '').trim())
+    ? `<div class="rushadd" style="margin:2px 0 8px"><button class="rushset" data-on="1" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;color:#8a4b08;font-weight:700;padding:4px 12px;cursor:pointer" title="the client paid a rush fee — this piano goes first in every queue until it is delivered">🚀 Rush fee</button><span class="rushmsg"></span></div>` : '';
   const scopeSec = p.serial ? secWrap('scope', '🧾 Scope of Work', `
+    ${rushAddBtn}
     ${tracker}
     ${keysRow}
     ${colors}
@@ -7779,8 +7783,7 @@ function popHTML(p) {
     ${p.serial ? (rushOn(p)
       ? `<div class="rushbanner" title="goes first in every queue (after ⭐ pins) until delivery" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;padding:4px 10px;margin:6px 0;font-size:13px;color:#8a4b08">🚀 <b>Rush fee</b>${rushSince(p) ? ` <span style="color:#a07a4f">· since ${esc(rushSince(p))}</span>` : ''}
            ${(isTimelogAdmin() || isOwner()) ? `<button class="rushset" data-on="0" style="margin-left:6px;font-size:11.5px">Turn off</button>` : ''}<span class="rushmsg"></span></div>`
-      : ((isTimelogAdmin() || isOwner()) && p.active !== false && !/^delivered$/i.test(String(p.phase || '').trim())
-        ? `<div class="rushadd"><button class="rushset" data-on="1" style="background:#fff4e5;border:1.5px solid #e0892b;border-radius:8px;color:#8a4b08;font-weight:700;padding:4px 12px;cursor:pointer" title="the client paid a rush fee — this piano goes first in every queue until it is delivered">🚀 Rush fee</button><span class="rushmsg"></span></div>` : '')) : ''}
+      : '') : ''}
     ${p.serial ? (() => {
       // at-a-glance status strip (Brigham 9/3): current phase + wait note +
       // check-back + freshest phase note, visible without scrolling
