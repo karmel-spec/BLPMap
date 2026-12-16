@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-16.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-16.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -915,7 +915,21 @@ function korbanSlotIdx_(opt, y, dow, tz, now) {
 // 🎄 days no in-store tuning is ever booked, every year (Mark 12/16): Christmas Eve
 // and Christmas Day. y = 'yyyy-MM-dd' (Denver)
 var NO_TUNING_DAYS = ['12-24', '12-25'];
-function noTuningDay_(y) { return NO_TUNING_DAYS.indexOf(String(y || '').slice(5, 10)) >= 0; }
+function noTuningDay_(y) { return NO_TUNING_DAYS.indexOf(String(y || '').slice(5, 10)) >= 0 || !!shopClosed_(y); }
+// 🏬 SHOP CLOSED, every year (Mark 12/16): Thanksgiving (4th Thursday of
+// November), Christmas Day, New Year's Day. Nobody is scheduled — Approve,
+// tuning bookings, ASAP service and the Planner treat every tech as off,
+// whatever their calendar says. Christmas Eve / New Year's Eve stay open
+// (time off and calendar markers still apply). y = 'yyyy-MM-dd' (Denver) → label or ''
+function shopClosed_(y) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(y || ''));
+  if (!m) return '';
+  var mo = Number(m[2]), da = Number(m[3]);
+  if (mo === 12 && da === 25) return 'Christmas Day';
+  if (mo === 1 && da === 1) return "New Year's Day";
+  if (mo === 11 && da >= 22 && da <= 28 && new Date(Date.UTC(Number(m[1]), 10, da)).getUTCDay() === 4) return 'Thanksgiving';
+  return '';
+}
 // Korban's fixed tuning slots, skipping conflicts and any day carrying a
 // "NO KORBAN" event; opt {shopwork, phase} picks the slot (rules above)
 function korbanSlot_(cal, tz, opt) {
@@ -974,7 +988,7 @@ function fillHeldTunings_(req) {
     var evs = kcal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'));
     var end = new Date(start.getTime() + TUNING_MINUTES * 60000);
     var s = {date: y, time: Utilities.formatDate(start, tz, 'h:mm a'), start: start, end: end};
-    if (noTuningDay_(y)) s.skipped = 'no in-store tunings that day (Christmas Eve / Day)';
+    if (noTuningDay_(y)) s.skipped = shopClosed_(y) ? 'shop closed (' + shopClosed_(y) + ')' : 'no in-store tunings that day (Christmas Eve)';
     else if (evs.some(function (ev) { return /NO KORBAN/i.test(ev.getTitle() || ''); })) s.skipped = 'NO KORBAN that day';
     else {
       var hit = evs.filter(function (ev) { return !ev.isAllDayEvent() && ev.getStartTime() < end && ev.getEndTime() > start; })[0];
@@ -1119,6 +1133,7 @@ function openGap_(cal, tz, techName, minutes, isOffDay) {
     if (dow > 5) continue;
     var y = Utilities.formatDate(day, tz, 'yyyy-MM-dd');
     if (isOffDay && isOffDay(y)) continue;
+    if (shopClosed_(y)) continue;   // 🏬 Thanksgiving / Christmas Day / New Year's Day
     var dayEvents = cal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'));
     var off = dayEvents.some(function (ev) {
       var t = ev.getTitle() || '';
@@ -9282,6 +9297,8 @@ var OFF_TITLE_RE = /\b(off|out|pto|vacation|vacay|sick|holiday|day off|no work|n
 // work that merely contains "off"/"out": drop-offs, pickups, deliveries, tunings
 var NOT_OFF_RE = /\b(drop[- ]?off|pick[- ]?up|deliver(?:y|ies)?|moving|move|tuning|off[- ]?site|check[- ]?out|sign[- ]?off|kick[- ]?off)\b/i;
 function calOffMarker_(cal, day) {
+  // 🏬 shop closed that day (Mark 12/16) — off for everyone, whatever the calendar says
+  try { var closed = shopClosed_(Utilities.formatDate(day, 'America/Denver', 'yyyy-MM-dd')); if (closed) return 'Shop closed — ' + closed; } catch (eC) {}
   try {
     var evs = cal.getEventsForDay(day);
     for (var i = 0; i < evs.length; i++) {
