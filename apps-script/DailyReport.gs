@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-16.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-16.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -867,7 +867,9 @@ function deleteTuning_(req) {
     var evs = cal.getEvents(now, horizon, {search: serial});
     for (var k = 0; k < evs.length; k++) {
       var t = evs[k].getTitle();
-      if (t.indexOf('Tuning') !== 0 || t.indexOf(serial) < 0) continue;
+      // "Tuning: …" or the shop-work title "<piano> <serial> - 1st/2nd/Chip Tuning"
+      // (since 12/3 — Mark 12/16: cancelling 55383's 2nd Tuning found nothing)
+      if (!(t.indexOf('Tuning') === 0 || /\s-\s*(1st|2nd|chip) tuning\s*$/i.test(t)) || t.indexOf(serial) < 0) continue;
       if (onlyDay && Utilities.formatDate(evs[k].getStartTime(), 'America/Denver', 'yyyy-MM-dd') !== onlyDay) continue;
       removed.push({cal: cals[i], title: t,
         start: Utilities.formatDate(evs[k].getStartTime(), 'America/Denver', 'EEE MMM d h:mm a'),
