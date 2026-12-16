@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-15.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-16.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -1007,6 +1007,21 @@ function fillHeldTunings_(req) {
           return sec != null && !/SHOPWORK/i.test(sec);
         }).sort(function (a, b) { return a.getStartTime() - b.getStartTime(); });
       } catch (eL) { qErr = qErr || ('calendar read: ' + String(eL).slice(0, 100)); }
+      // 🎹 2nd Tunings next (Mark 12/16, Steinway B 189150): a shop piano's 2nd
+      // Tuning booked on a LATER date ("<piano> <serial> - 2nd Tuning", booked
+      // when it leaves QC & Assembly) moves up into the released slot ahead of
+      // the showroom tunings, earliest first; rush pianos still go before it
+      try {
+        var t2 = master.getEvents(open[0].start, new Date(now.getTime() + 42 * 86400000)).filter(function (ev) {
+          var t = ev.getTitle() || '', d = ev.getDescription() || '';
+          return /\s-\s*2nd tuning\s*$/i.test(t) && !/deliver|concert|recital|moving|pick ?up/i.test(t + ' ' + d);
+        }).sort(function (a, b) { return a.getStartTime() - b.getStartTime(); });
+        if (t2.length) {
+          var t2Seen = {};
+          t2.forEach(function (ev) { t2Seen[ev.getId()] = 1; });
+          later = t2.concat(later.filter(function (ev) { return !t2Seen[ev.getId()]; }));
+        }
+      } catch (eT2) { qErr = qErr || ('2nd tuning read: ' + String(eT2).slice(0, 100)); }
       // 🚀 a rush piano's later tuning (any kind, shop work too) moves up first,
       // oldest rush first (Mark 12/15); deliveries and concerts keep their timing
       try {
