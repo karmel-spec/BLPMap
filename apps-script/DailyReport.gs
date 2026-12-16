@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-16.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-16.5';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -1568,6 +1568,12 @@ function doPost(e) {
       var arc = addRecurring_(req);
       if (arc.ok && !arc.dryrun) logAct_(who, 'Recurring event added', arc.tech, arc.title + ' · ' + arc.when);
       return json_(arc);
+    }
+    if (req.action === 'xmasblocks') {
+      // 🎄 "Merry Christmas, <name>!" on every tech calendar that lacks one (Mark 12/16)
+      var xb = xmasBlocks_(req);
+      if (xb.ok && !xb.dryrun && xb.added.length) logAct_(who, 'Christmas blocks added', '', xb.date + ': ' + xb.added.join(', '));
+      return json_(xb);
     }
     if (req.action === 'setcaldescs') {
       // rewrite applied events' notes to the 10/26 calendar-note rule (Mark) —
@@ -8482,6 +8488,35 @@ function latestProposal_() {
     if (!meta.week && plan.week) meta.week = String(plan.week);
   }
   return {ok: true, meta: meta, plan: plan};
+}
+/* 🎄 Mark 12/16: a "Merry Christmas, <First>!" block (8 AM–4 PM, no guests, no
+ * invites) on each Tech Calendars tab calendar that has no event naming Christmas
+ * that day. {date:'yyyy-MM-dd' (must be 12-25), names?:[first names — only these],
+ * skip?:[first names], dryrun}. Re-running adds nothing twice. */
+function xmasBlocks_(req) {
+  var tz = 'America/Denver';
+  var y = String(req.date || '').trim();
+  if (!/^\d{4}-12-25$/.test(y)) return {error: 'date must be a Christmas Day (yyyy-12-25)'};
+  var only = (req.names || []).map(function (n) { return String(n).trim().toLowerCase(); }).filter(Boolean);
+  var skip = (req.skip || []).map(function (n) { return String(n).trim().toLowerCase(); }).filter(Boolean);
+  var cals = techCalMap_();
+  var added = [], had = [], skipped = [], failed = [];
+  Object.keys(cals).forEach(function (k) {
+    var first = k.split(/\s+/)[0];
+    if ((only.length && only.indexOf(first) < 0) || skip.indexOf(first) >= 0) { skipped.push(k); return; }
+    var cal; try { cal = CalendarApp.getCalendarById(cals[k]); } catch (e1) { cal = null; }
+    if (!cal) { failed.push(k + ' (calendar not reachable)'); return; }
+    var evs = cal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'));
+    var hit = evs.filter(function (ev) { return /christmas/i.test(ev.getTitle() || ''); })[0];
+    if (hit) { had.push(k + ': ' + hit.getTitle()); return; }
+    var name = first.charAt(0).toUpperCase() + first.slice(1);
+    if (!req.dryrun) {
+      try { cal.createEvent('Merry Christmas, ' + name + '!', new Date(y + 'T08:00:00'), new Date(y + 'T16:00:00')); }
+      catch (e2) { failed.push(k + ' (' + String(e2).slice(0, 80) + ')'); return; }
+    }
+    added.push(name);
+  });
+  return {ok: true, dryrun: !!req.dryrun, date: y, added: added, alreadyHad: had, skipped: skipped, failed: failed};
 }
 function techCalMap_() {
   var ss = SpreadsheetApp.openById('11RoeVRETag5rZYX6_tEH-rf6x8JL0JeZU0P5AT0WI-I');
