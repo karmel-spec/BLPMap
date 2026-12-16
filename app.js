@@ -9255,12 +9255,11 @@ function openPhaseGateModal(p, phase, was, pop) {
       <span class="pg-shot phmsg">${photoOptional ? 'optional for ' + esc(was) : 'required before advancing'}</span></div>
     <div class="rfbar pg-qc" style="gap:14px;align-items:center">
       <!-- not a mini-QC (Mark 10/23): these phases advance on the tech's own
-           confirmation — the tap still records pass / fix in the QC Log -->
-      <b style="font-size:13px">Confirm the ${esc(was)} work is completed.</b>
-      <label style="cursor:pointer"><input type="radio" name="pgqc" value="pass"> ✅ Completed</label>
-      <label style="cursor:pointer"><input type="radio" name="pgqc" value="fix"> 🔧 Needs fixes</label>
+           confirmation. No "Needs fixes" choice since 12/16 (Mark): nobody else
+           checks these phases, so it's one confirm tap, recorded as a pass in the QC Log -->
+      <label style="cursor:pointer;font-size:13px"><input type="checkbox" name="pgqc" value="pass">
+        ✅ <b>The ${esc(was)} work is completed.</b></label>
     </div>
-    <input class="pg-qcnote" placeholder="what needs fixing?" maxlength="200" hidden>
     <textarea class="pg-note" rows="3" placeholder="Notes about the ${esc(was)} work you just finished (optional) — anything the next tech, the managers or Brigham should know"></textarea>
     <div class="rfbar"><select class="pg-route">
         <option value="card">📌 put the note on the piano's data card (all team)</option>
@@ -9301,7 +9300,6 @@ function openPhaseGateModal(p, phase, was, pop) {
       qcBlock.innerHTML = `<b style="font-size:13px">🔍 This phase needs a manager mini-QC before it advances.</b>
         <span style="font-size:12px;color:#6f6a63">A manager gets a text with the inspection link — 100% pass moves the piano to ${esc(phase)}; anything less comes back as a 🔁 Rework card.</span>
         <div style="margin-top:8px">${QC_NOTE_BOX('pg-qcreqnote')}</div>`;
-      ov.querySelector('.pg-qcnote').remove();
       const noteEl = ov.querySelector('.pg-note'), routeEl = ov.querySelector('.pg-route');
       if (noteEl) noteEl.remove();
       if (routeEl) routeEl.closest('.rfbar').remove();
@@ -9320,14 +9318,11 @@ function openPhaseGateModal(p, phase, was, pop) {
       return;   // note routing + old advance flow don't apply on QC phases
     }
   }
-  const qcNote = ov.querySelector('.pg-qcnote');
-  ov.querySelectorAll('input[name=pgqc]').forEach(r =>
-    r.onchange = () => { qcNote.hidden = r.value !== 'fix' || !r.checked; if (!qcNote.hidden) qcNote.focus(); });
   go.onclick = async () => {
     const qcPick = ov.querySelector('input[name=pgqc]:checked');
     if (!qcPick) {
       ov.querySelector('.pg-msg').className = 'pg-msg phmsg err';
-      ov.querySelector('.pg-msg').textContent = 'Confirm the work first — completed, or needs fixes.';
+      ov.querySelector('.pg-msg').textContent = 'Tick the box to confirm the work is completed.';
       return;
     }
     go.disabled = true; go.textContent = 'Advancing…';
@@ -9339,7 +9334,7 @@ function openPhaseGateModal(p, phase, was, pop) {
       bridgeFetch(BRIDGE_URL, {method: 'POST', redirect: 'follow',
         headers: {'content-type': 'text/plain;charset=utf-8'},
         body: JSON.stringify({pin: wa.pin, action: 'miniqc', serial: p.serial, row: p.row,
-          phase: was, result: qcPick.value, note: qcNote.value.trim().slice(0, 200),
+          phase: was, result: 'pass', note: '',
           ...authFields()})}).catch(() => {});
     }
     if (note && wa.ok) {
