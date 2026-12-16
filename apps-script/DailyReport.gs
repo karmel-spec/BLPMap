@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-16.6';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-16.7';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -1574,7 +1574,8 @@ function doPost(e) {
     if (req.action === 'xmasblocks') {
       // 🎄 "Merry Christmas, <name>!" on every tech calendar that lacks one (Mark 12/16)
       var xb = xmasBlocks_(req);
-      if (xb.ok && !xb.dryrun && xb.added.length) logAct_(who, 'Christmas blocks added', '', xb.date + ': ' + xb.added.join(', '));
+      if (xb.ok && !xb.dryrun && xb.added.length) logAct_(who, 'Christmas blocks added', '', xb.date + (xb.recur ? ' (yearly)' : '') + ': ' + xb.added.join(', '));
+      if (xb.ok && !xb.dryrun && xb.madeYearly.length) logAct_(who, 'Christmas blocks made yearly', '', xb.madeYearly.join(', '));
       return json_(xb);
     }
     if (req.action === 'setcaldescs') {
@@ -8494,7 +8495,11 @@ function latestProposal_() {
 /* 🎄 Mark 12/16: a "Merry Christmas, <First>!" block (8 AM–4 PM, no guests, no
  * invites) on each Tech Calendars tab calendar that has no event naming Christmas
  * that day. {date:'yyyy-MM-dd' (must be 12-25), names?:[first names — only these],
- * skip?:[first names], dryrun}. Re-running adds nothing twice. */
+ * skip?:[first names], dryrun}. Re-running adds nothing twice.
+ * recur:true (Mark 12/16: "recur every year on Dec. 25") — new blocks are a
+ * yearly series, and our own one-off "Merry Christmas, <First>!" 8–4 block from
+ * an earlier run is swapped for one (series made first, then the single deleted).
+ * Someone else's Christmas event is left alone and reported (recurring or not). */
 function xmasBlocks_(req) {
   var tz = 'America/Denver';
   var y = String(req.date || '').trim();
@@ -8502,23 +8507,48 @@ function xmasBlocks_(req) {
   var only = (req.names || []).map(function (n) { return String(n).trim().toLowerCase(); }).filter(Boolean);
   var skip = (req.skip || []).map(function (n) { return String(n).trim().toLowerCase(); }).filter(Boolean);
   var cals = techCalMap_();
-  var added = [], had = [], skipped = [], failed = [];
+  var added = [], had = [], skipped = [], failed = [], madeYearly = [];
+  var t0 = new Date(y + 'T08:00:00'), t1 = new Date(y + 'T16:00:00');
+  var yearly = function (cal, title) {
+    return cal.createEventSeries(title, t0, t1, CalendarApp.newRecurrence().addYearlyRule());
+  };
   Object.keys(cals).forEach(function (k) {
     var first = k.split(/\s+/)[0];
     if ((only.length && only.indexOf(first) < 0) || skip.indexOf(first) >= 0) { skipped.push(k); return; }
     var cal; try { cal = CalendarApp.getCalendarById(cals[k]); } catch (e1) { cal = null; }
     if (!cal) { failed.push(k + ' (calendar not reachable)'); return; }
-    var evs = cal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'));
-    var hit = evs.filter(function (ev) { return /christmas/i.test(ev.getTitle() || ''); })[0];
-    if (hit) { had.push(k + ': ' + hit.getTitle()); return; }
     var name = first.charAt(0).toUpperCase() + first.slice(1);
+    var mine = 'Merry Christmas, ' + name + '!';
+    var evs = cal.getEvents(new Date(y + 'T00:00:00'), new Date(y + 'T23:59:59'));
+    var isRec = function (ev) { try { return ev.isRecurringEvent(); } catch (eR) { return false; } };
+    var xmas = evs.filter(function (ev) { return /christmas/i.test(ev.getTitle() || ''); });
+    // our own one-off block from an earlier run (exact title, 8–4)
+    var single = xmas.filter(function (ev) {
+      return !isRec(ev) && ev.getTitle() === mine && ev.getStartTime().getTime() === t0.getTime() && ev.getEndTime().getTime() === t1.getTime();
+    })[0];
+    var series = xmas.filter(isRec)[0];
+    if (req.recur && single) {
+      // a retry can land after the series was made but before the single was
+      // deleted — then only the leftover single goes, never a second series
+      if (!req.dryrun) {
+        try { if (!series) yearly(cal, mine); single.deleteEvent(); }
+        catch (e3) { failed.push(k + ' (yearly: ' + String(e3).slice(0, 80) + ')'); return; }
+      }
+      madeYearly.push(name);
+      return;
+    }
+    if (xmas.length) {
+      had.push(k + ': ' + xmas[0].getTitle() + (isRec(xmas[0]) ? ' (recurring)' : ' (one-off)'));
+      return;
+    }
     if (!req.dryrun) {
-      try { cal.createEvent('Merry Christmas, ' + name + '!', new Date(y + 'T08:00:00'), new Date(y + 'T16:00:00')); }
+      try { if (req.recur) yearly(cal, mine); else cal.createEvent(mine, t0, t1); }
       catch (e2) { failed.push(k + ' (' + String(e2).slice(0, 80) + ')'); return; }
     }
     added.push(name);
   });
-  return {ok: true, dryrun: !!req.dryrun, date: y, added: added, alreadyHad: had, skipped: skipped, failed: failed};
+  return {ok: true, dryrun: !!req.dryrun, recur: !!req.recur, date: y, added: added, madeYearly: madeYearly,
+          alreadyHad: had, skipped: skipped, failed: failed};
 }
 function techCalMap_() {
   var ss = SpreadsheetApp.openById('11RoeVRETag5rZYX6_tEH-rf6x8JL0JeZU0P5AT0WI-I');
