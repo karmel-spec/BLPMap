@@ -120,6 +120,17 @@ function wrReportFriday(d = new Date()) { const x = new Date(d); x.setHours(0, 0
 const wrWeekKey = isoD => { if (!isoD) return null; const d = new Date(isoD + 'T12:00:00'); if (isNaN(d)) return null;
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return wrIso(d); };
 function wrMondayOf(fri) { const m = new Date(fri); m.setDate(m.getDate() - 4); return m; }
+/* The days a report covers (Mark 12/16). Everyone: Monday–Friday of the report
+ * week. Calendar-seeded tuners (Korban): the PREVIOUS Friday through Thursday —
+ * his report is due Thursday, so Friday's tunings (often booked late, e.g. a 1st
+ * Tuning after a DHRT pass) land on next week's report once they're done instead
+ * of being reported ahead or never. Still one week's pianos, no carry-overs.
+ * {start: first day 00:00, last: last day 00:00, endEx: the day after the last} */
+function wrSpan(fri) {
+  const f = new Date(fri); f.setHours(0, 0, 0, 0);
+  const at = n => { const d = new Date(f); d.setDate(d.getDate() + n); return d; };
+  return wrCalSeed() ? {start: at(-7), last: at(-1), endEx: f} : {start: at(-4), last: f, endEx: at(1)};
+}
 function wrFmtShort(s) { if (!s) return '—'; const [y, m, d] = String(s).split('-'); return d ? `${+m}/${+d}/${String(y).slice(2)}` : s; }
 function wrFmtLong(d) { return d.toLocaleDateString(wrEs() ? 'es-MX' : 'en-US', {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'}); }
 const wrFirst = () => String(WR.me || '').trim().split(/\s+/)[0].toLowerCase();
@@ -292,7 +303,7 @@ async function wrSeedFromCalendar(seededKey) {
   // the week is pinned NOW (Korban 11/30): the calendar answer arrives seconds later
   const fri = wrFri(), weekKey = wrItemsKey();
   try {
-    const mon = wrMondayOf(fri), sat = new Date(fri); sat.setDate(sat.getDate() + 1);
+    const span = wrSpan(fri), mon = span.start, sat = span.endEx;   // Korban: previous Fri – Thu
     const j = await wrJson(wrCalUrl(mon, sat), {redirect: 'follow'}, 25000);
     if (!j || !j.ok) { delete WR.calDone[seededKey]; return; }   // try again next time the form opens
     let saved = []; try { saved = JSON.parse(lsGet(weekKey)) || []; } catch (e) {}
@@ -311,7 +322,7 @@ async function wrSeedFromCalendar(seededKey) {
     });
     try {
       const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const q2 = new URLSearchParams({key: 'pianoman', marks: '1', from: ymd(mon), to: ymd(fri), who: WR.me});
+      const q2 = new URLSearchParams({key: 'pianoman', marks: '1', from: ymd(mon), to: ymd(span.last), who: WR.me});
       const hj = await wrJson(`${WR_HW_API}?${q2}`, null, 12000);
       (hj && hj.marks || []).forEach(m => add(String(m.serial).toLowerCase(), m.label || m.serial, 'Hardware queue', dayOf(m.day + 'T12:00') + ` · ${m.what}`));
     } catch (e) { /* the calendar pianos still fill */ }
@@ -370,7 +381,7 @@ function wrRenderForm() {
   const fri = wrFri();
   wrSeedItems();
   wq('.wrtitle').textContent = WR.me ? wt(new Date().getHours() < 12 ? 'greet_am' : 'greet_pm', WR.me) : wt('title');
-  wq('.wrsub').textContent = wt('sub', wrMondayOf(fri).toLocaleDateString(wrEs() ? 'es-MX' : 'en-US', {month: 'long', day: 'numeric'}), wrFmtLong(fri));
+  wq('.wrsub').textContent = wt('sub', wrSpan(fri).start.toLocaleDateString(wrEs() ? 'es-MX' : 'en-US', {month: 'long', day: 'numeric'}), wrFmtLong(wrSpan(fri).last));
   const who = wq('.wrwho');
   who.innerHTML = (WR.pick ? wrWhoHTML() : '') + (WR.live ? '' : `<div class="wrnote">${wt('load_warn')} <button class="wrbtn2 wrretry">${wt('retry')}</button></div>`);
   const sel = who.querySelector('.wrwhosel');
@@ -550,7 +561,7 @@ async function wrPaPending() {
   const items = wrGetItems();
   if (!items.some(it => it.status === 'done')) return [];
   const keytop = WR_PA_KEYTOP_TECHS.includes(first);
-  const fri = wrFri(), mon = wrMondayOf(fri), sat = new Date(fri); sat.setDate(sat.getDate() + 1);
+  const fri = wrFri(), span = wrSpan(fri), mon = span.start, sat = span.endEx;
   const days = Math.min(60, Math.max(8, Math.ceil((Date.now() - mon.getTime()) / 86400000) + 2));
   const [fresh, cal, clk] = await Promise.all([
     // the cards as they are this second (a phase changed a moment ago counts);
