@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-16.8';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-16.9';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -9991,15 +9991,7 @@ function buildShopManagerReport_(dayOffset) {
 
   R.activity = smYesterdayActivity_();
 
-  // phase advances yesterday + who staffs the phase they're now in
-  R.advances = R.activity.phases.map(function (a) {
-    var p = null;
-    for (var i = 0; i < pianos.length; i++) {
-      if (pianos[i].summary === a.piano || pianos[i].serial === a.piano) { p = pianos[i]; break; }
-    }
-    return {who: a.who, piano: a.piano, detail: a.detail,
-            spot: p ? smSpot_(p) : ''};   // the GO-TO specialist tag came off (Mark 11/19)
-  });
+  // Phase advances came out of the brief (Mark 12/16)
 
   R.blocked = smBlockedByTasks_(pianos, defs);
 
@@ -10267,7 +10259,7 @@ function buildShopManagerReport_(dayOffset) {
     var doneSteps = String(p.adminSteps || '').split('|').map(function (x) { return x.trim(); });
     return {p: p, left: SM_ADMIN_STEPS.filter(function (x) { return doneSteps.indexOf(x) < 0; })};
   });
-  R.stalePhases = smStalePhases_(pianos);
+  // Phase looks stale vs Friday reports came out of the brief (Mark 12/16)
   // temp pianos a team member added on the floor — awaiting admin approval
   R.tempEntries = pianos.filter(function (p) {
     return p.active && String(p.tempEntry || '').trim();
@@ -10533,14 +10525,6 @@ function shopManagerHtml_(R) {
   // Showroom tuning queue came out of the brief (Walter 10/14)
   // App suggestions and Yesterday in the map came out of the brief (Walter 10/14)
 
-  if (R.advances.length) {
-    sec('▶', 'Phase advances — is the next tech lined up?', R.advances.length);
-    topUl(R.advances.map(function (a) {
-      return '<b>' + withSer(a.piano) + '</b>' + (a.spot ? ' <span style="color:#8a847b">· map #' + a.spot + '</span>' : '')
-        + '<br><span style="font-size:12px;color:#6f6a63">' + a.detail + ' — moved by ' + a.who + '</span>';
-    }));
-  }
-
   if (R.blocked.length) {
     sec('⛔', 'Blocked — concurrent work not finished', R.blocked.length,
       'These pianos are at or past the phase where the task below was due. Set it on the card under ⚙ Shop Progress (Plate, Plate screws, Keytops, Decals) or on Korban\u2019s Hardware Queue to clear it.');
@@ -10656,15 +10640,6 @@ function shopManagerHtml_(R) {
     }));
   }
 
-  if (R.stalePhases.length) {
-    sec('\ud83d\udd04', 'Phase looks stale vs Friday reports', R.stalePhases.length,
-      'A recent report says this phase is finished, but the map still shows the piano in it \u2014 advance the phase so scheduling doesn\u2019t re-assign done work.');
-    topUl(R.stalePhases.map(function (sp) {
-      return ref(sp.p) + '<br>' + pill('MAP SAYS: ' + sp.p.phase, '#fdf3ec', '#8a6a00')
-        + ' <span style="font-size:12px;color:#6f6a63">report: \u201c' + sp.quote + '\u2026\u201d</span>';
-    }));
-  }
-
   if (R.activity.dups.length) {
     sec('🗑', 'Marked duplicate yesterday', R.activity.dups.length,
       'Review — restoring is one click in Reports → Marked Duplicates.');
@@ -10712,7 +10687,7 @@ function shopManagerHtml_(R) {
   // section order (Walter 10/14). Sections not listed keep their old order
   // after these; the reports list and footer stay last.
   // Exit Prep moved to the very top (Mark 12/4)
-  var ORDER = ['Rush fee', 'Exit Prep', 'Morning Standup', 'Clock follow-ups', 'Time off', 'Delivery Forecasting', 'Card notes waiting', 'Data gaps', 'Phase looks stale', 'Phase advances',
+  var ORDER = ['Rush fee', 'Exit Prep', 'Morning Standup', 'Clock follow-ups', 'Time off', 'Delivery Forecasting', 'Card notes waiting', 'Data gaps',
                'Paused, waiting', 'Pianos with no phase', 'Housekeeping', 'New in the apps'];
   var LAST = 'All Store Map reports';
   var rank = function (key) {
