@@ -7597,7 +7597,7 @@ function popHTML(p) {
        ${p.handoffId ? `<div class="phnhist" style="font-size:11px;background:#fbf1dc;border:1px solid #c89a3c;border-radius:6px;padding:6px 9px;margin:4px 0">🏆 Sold in the Sales App — not here yet. <a href="https://blpsalesapp.netlify.app/leads/${encodeURIComponent(p.leadId || '')}" target="_blank" rel="noreferrer">Lead ↗</a>${p.portalProjectId ? ` · <a href="https://blpclientportal.netlify.app/admin/projects/${esc(p.portalProjectId)}" target="_blank" rel="noreferrer">Client Portal project ↗</a>` : ''}</div>` : ''}
        ${(p.phaseNotes || '').trim() ? `<div class="phnhist" style="font-size:11px;color:#6f6a63;background:#faf8f4;border-radius:6px;padding:6px 9px;margin:4px 0;white-space:pre-wrap">📝 ${esc(String(p.phaseNotes).slice(0, 500))}</div>` : ''}`
     : '';
-  // Colors → "Refinishing?" Yes / No + instructions (Mark 10/21). The answer
+  // Colors → refinishing instructions (Mark 10/21; the Yes / No came off 12/18). The answer
   // comes from the Piano Log's PROJECT CATEGORY (col X) until someone taps
   // Yes or No on the card (header-created REFINISHING column); the
   // instructions are the log's REQUESTED FINISH / REQUESTED SHEEN cells
@@ -7605,17 +7605,12 @@ function popHTML(p) {
   // which Brigham's Shopify sync publishes as website tags; the card must
   // never write there again. Read by header name, not column letter.
   // The first-pick / FINAL color inputs came off the card; their columns stay.
+  // Since 12/18 (Mark) the Refinishing? Yes / No is gone: the Track says it.
+  // The instructions box shows whenever the Track includes Refinish.
   const colors = p.serial
     ? (() => {
-        const rf = refinishState(p);
         const le = p.logExtras || {};
-        return `<div class="row trkrow" title="from the Piano Log's project category — tap Yes or No to set it on the card">Refinishing?
-          <span class="trkchips">${['Yes', 'No'].map(v =>
-            `<button class="trk rfbtn ${rf.value === v ? 'on' : ''} ${rf.value === v && rf.derived ? 'derived' : ''}" data-v="${v}">${v}</button>`).join('')}
-          </span></div>
-        ${rf.value && rf.derived ? `<div class="ktplan">↳ from the project category: “${esc(rf.plan)}” — tap to confirm or change</div>` : ''}
-        <div class="rfmsg phmsg"></div>
-        ${rf.value === 'Yes' ? `<div class="rfbox">
+        return `${trackParts(p.track).list.includes('Refinish') ? `<div class="rfbox">
           <div class="rfhd">Refinishing instructions <small>— the Piano Log's Requested Finish and Requested Sheen</small></div>
           <div class="row phrow">Finish <input class="rfin" data-k="finish" maxlength="200" placeholder="wood finish, color, match original…" value="${esc(le['REQUESTED FINISH'] || '')}"></div>
           <div class="row phrow">Sheen <input class="rfin" data-k="sheen" maxlength="200" placeholder="satin, semi-gloss, high gloss…" value="${esc(le['REQUESTED SHEEN'] || '')}"></div>
@@ -9816,7 +9811,8 @@ async function toggleTrack(p, track, pop, miscNote) {
     msg.textContent = j.track ? `✓ Track: ${j.track}` : '✓ Tracks cleared';
     // redraw when the summary line appears/disappears (Misc) or when the piano becomes / stops being
     // refurb-only — the Plate screws + Visible hardware rows switch to "Refurb — N/A" (Mark 11/18)
-    if (track === 'Misc' || refurbOnlyTrack(p) !== refurbOnlyTrack({track: was})) openPop(p.row, S.popAnchor, true);
+    // …and when Refinish goes on or off: the refinishing instructions box follows the Track (Mark 12/18)
+    if (track === 'Misc' || track === 'Refinish' || refurbOnlyTrack(p) !== refurbOnlyTrack({track: was})) openPop(p.row, S.popAnchor, true);
   } catch (e) {
     p.track = was;
     delete edit.track; if (!Object.keys(edit).length) pendingEdits.delete(p.row);
