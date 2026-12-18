@@ -277,10 +277,19 @@ const wrNewId = () => Date.now() + Math.random();
 
 /* The pianos on a calendar-seeded tech's calendar for the report week, one
  * item per piano in time order, plus his Hardware Queue taps that week. */
-const WR_CAL_SERIAL_RE = /^(?:tuning:?\s*)?([A-Za-z][A-Za-z.&' ]*?)\s+([A-Za-z]{0,3}\d{4,9}[A-Za-z]?)(?=\s|$)/i;
+const WR_CAL_SERIAL_RE = /^(?:tuning:?\s*)?([A-Za-z][A-Za-z.&' ]*?)\s+([A-Za-z]{0,4}\d{4,9}[A-Za-z]?)(?=\s|$)/i;
 function wrCalPiano(title) {
-  const t = String(title || '').trim();
+  let t = String(title || '').trim();
   if (!t || /^no tuning/i.test(t)) return null;
+  // "Tuning for delivery: Wurlitzer 1708455", "Tune for delivery: …", "1st Tuning: 1886 Conover …"
+  // (Mark 12/18 — the Wurlitzer never reached Korban's report): the label before the
+  // colon is the work; the piano follows it, a leading year dropped
+  const pre = /^((?:\d(?:st|nd|rd|th)\s+)?[A-Za-z ]*?\btun(?:e|ing)\b[A-Za-z ]*):\s*(.+)$/i.exec(t);
+  if (pre && !/^tuning$/i.test(pre[1].trim()) && !/#/.test(pre[2])) {
+    const rest = pre[2].replace(/^\d{4}\s+/, '');
+    const r = WR_CAL_SERIAL_RE.exec(rest) || /^([A-Za-z][A-Za-z.&' ]*?)\s+(?:[A-Za-z.&' ]+\s+)*?([A-Za-z]{0,4}\d{4,9}[A-Za-z]?)\s*$/.exec(rest);
+    if (r) return {label: `${r[1].trim()} ${r[2]}`, serial: r[2], work: pre[1].trim()};
+  }
   let m = /#\s*([A-Za-z0-9-]{3,})/.exec(t);
   if (m) {
     const summary = t.replace(/^tuning:?\s*/i, '').split('#')[0];
