@@ -13019,6 +13019,11 @@ function openPop(row, el, pinned) {
   pop.innerHTML = popHTML(p);
   wirePop(p);
   place(pop, el);
+  // a tapped-open card rings its piano's spot green too, like a search (Mark 12/18)
+  if (pinned && S.focusRow !== row && S.view === 'map') {
+    S.focusRow = row; S.focusAt = Date.now();
+    renderMap();
+  }
 }
 function openSlotPop(id) {
   const ps = S.bySlot.get(id.toLowerCase()) || [];
