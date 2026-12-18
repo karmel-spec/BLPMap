@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-17.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-18.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -2277,12 +2277,19 @@ function doPost(e) {
         var vhw = setHwStatus_(req, 'VISIBLE HARDWARE STATUS', VISIBLE_HW_STATUSES, req.visibleHwStatus, VISIBLE_HW_MIGRATE);
         if (vhw.ok && !vhw.skipped) logAct_(who, 'Visible hardware', vhw.summary || req.serial, vhw.status || '(cleared)');
         if (vhw.ok) vhw.visibleHwStatus = vhw.status;
+        // 12/18 (Mark): the old Task Status tab follows the card's status, both ways
+        if (vhw.ok && !vhw.skipped) {
+          try { vhw.taskStatus = hwTaskSync_(req.serial, 'visible', vhw.status, who); } catch (eT) { vhw.taskStatus = 'not synced: ' + eT; }
+        }
         return json_(vhw);
       }
       if (req.plateHwStatus != null) {
         // 🪞 plate SCREWS buffing status (Korban 9/11, request 091126greenhalgh06; "Plate screws" since 11/18)
         var phw = setPlateHw_(req);
         if (phw.ok && !phw.skipped) logAct_(who, 'Plate screws', phw.summary || req.serial, phw.plateHwStatus || '(cleared)');
+        if (phw.ok && !phw.skipped) {
+          try { phw.taskStatus = hwTaskSync_(req.serial, 'screws', phw.plateHwStatus, who); } catch (eT) { phw.taskStatus = 'not synced: ' + eT; }
+        }
         return json_(phw);
       }
       return json_(setPlateHwLoc_(req, who));
@@ -13502,6 +13509,52 @@ function setBenchNote_(req, who) {
  * Visible hardware (pedals, hinges, cabinet hardware) has its own column. */
 var PLATE_HW_STATUSES = ['', 'In piano', 'In buffing queue', 'Buffed', 'Not needed'];   // Not needed: Mark 11/20
 var PLATE_HW_MIGRATE = {'Needs buffing': 'In buffing queue', 'Buffing': 'In buffing queue', 'Installed': 'Buffed', 'In hardware queue': 'In buffing queue'};
+/* The old Task Status tab follows the card (Mark 12/18: "if we're still using
+ * it, it should be in sync"). Called after a Visible hardware or Plate screws
+ * status save; the card stays the source of truth.
+ *   Visible hardware → the electroplating row (two steps):
+ *     Out for plating → step 1 "Submitted" on, step 2 off
+ *     Done            → step 2 "Done" on — only on a row that was submitted
+ *     blank / In piano / In hardware queue → step 2 off
+ *     Not needed      → left alone
+ *   Plate screws → the "plate screws (buffing list)" row (one step):
+ *     Buffed → step 2 "Done" on; blank / In piano / In buffing queue → off;
+ *     Not needed → left alone
+ * Returns a short word for the save result (which steps changed). */
+var PLATING_TASK_NAME = 'pedals/cabinetry hardware electroplating and polishing';
+var SCREWS_TASK_NAME = 'plate screws (buffing list)';   // the row Korban's Hardware Queue stamps and the brief reads
+function hwTaskSync_(serial, which, status, who) {
+  serial = String(serial || '').trim();
+  status = String(status || '').trim();
+  if (!serial) return 'no serial';
+  if (/^not needed$/i.test(status)) return 'left alone';
+  var key = 'pianoman';
+  var task = which === 'screws' ? SCREWS_TASK_NAME : PLATING_TASK_NAME;
+  var g = UrlFetchApp.fetch(TASKS_URL + '?key=' + key + '&serial=' + encodeURIComponent(serial), {muteHttpExceptions: true});
+  var rows = (JSON.parse(g.getContentText() || '{}').rows) || [];
+  var row = rows.filter(function (r) { return smTaskId_(r.task) === smTaskId_(task) && !r.part; })[0] || null;
+  var by = String(who || 'Store Map').replace(/\s*<[^>]*>\s*/g, '').trim() || 'Store Map';
+  var did = [];
+  var set = function (step, label, on) {
+    var r = UrlFetchApp.fetch(TASKS_URL, {method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({key: key, serial: serial, task: task, part: '', step: step, label: label, on: on, by: by})});
+    var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (eJ) {}
+    if (!j.ok) throw new Error(j.error || ('HTTP ' + r.getResponseCode()));
+    did.push('step ' + step + (on ? ' on' : ' off'));
+  };
+  if (which === 'screws') {
+    if (status === 'Buffed') { if (!(row && row.step2At)) set(2, 'Done', true); }
+    else if (row && row.step2At) set(2, 'Done', false);
+  } else {
+    if (status === 'Out for plating') {
+      if (!(row && row.step1At)) set(1, 'Submitted', true);
+      if (row && row.step2At) set(2, 'Done', false);
+    } else if (status === 'Done') {
+      if (row && row.step1At && !row.step2At) set(2, 'Done', true);
+    } else if (row && row.step2At) set(2, 'Done', false);
+  }
+  return did.length ? did.join(', ') : 'already in sync';
+}
 var VISIBLE_HW_STATUSES = ['', 'In piano', 'In hardware queue', 'Out for plating', 'Done', 'Not needed'];   // Not needed: Mark 11/20
 var VISIBLE_HW_MIGRATE = {'In buffing queue': 'In hardware queue', 'Buffed': 'Done'};
 // 🎨 finish choices on the card (Melissa 9/16, request 091626terry44): the
