@@ -648,6 +648,9 @@ function renderDash(){
     </div>`;
 }
 const PROP_DAYS=["Monday","Tuesday","Wednesday","Thursday","Friday"];
+// a Saturday worker's lane always shows Saturday, even an empty one (Mark 12/18: Alex's
+// week showed Mon–Fri when his Saturday had no blocks) — same test as the Planner's worksSat
+const propSat=tc=>/^alex\b/i.test(String(tc.name||""))||/\bsat(urday)?\b/i.test(String(tc.hours||""))||!!(tc.days&&tc.days[5]&&tc.days[5].length);
 // bridge timestamps are UTC ISO — show them in shop (Denver) time
 function fmtDenver(iso){
   if(!iso) return "";
@@ -749,7 +752,7 @@ async function loadProposal(box){
       ${(plan.techs||[]).map(tc=>`<div class="proptech">
         <h5>${esc(tc.name)} <small>${esc(tc.hours||"")}</small><small style="margin-left:auto">${esc(tc.who||"")}</small></h5>
         <div class="ptflex"><div class="ptmain">
-        <div class="propgrid${(tc.days&&tc.days[5]&&tc.days[5].length)?" sat":""}">${PROP_DAYS.concat((tc.days&&tc.days[5]&&tc.days[5].length)?["Saturday"]:[]).map((dn,di)=>{
+        <div class="propgrid${propSat(tc)?" sat":""}">${PROP_DAYS.concat(propSat(tc)?["Saturday"]:[]).map((dn,di)=>{
           const blocks=(tc.days&&tc.days[di])||[];
           return `<div class="propday"><div class="dh">${dn}</div>${blocks.map(b=>
             `<div class="propblock" style="border-left-color:${colors[b[2]]||"#9aa3ac"}">
