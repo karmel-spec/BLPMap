@@ -149,13 +149,15 @@ export default async (req) => {
     const t0 = Date.now();
     // pianos (mirror, ~0.3 s; CSV fallback) and the calendars run together;
     // the calendars wait at most 1.5 s when there is no copy yet
-    const [pr, cal, comingRows, tchkRows] = await Promise.all([
+    const [pr, cal, comingRows, nameAnswers, tchkRows] = await Promise.all([
       loadPianos(activeOnly), calendars(1500),
       fetchComing().catch(e => { console.warn('[data] won_coming merge skipped:', String(e).slice(0, 120)); return []; }),
+      fetchNameAnswers().catch(e => { console.warn('[data] name-match answers skipped:', String(e).slice(0, 120)); return {}; }),
       fetchTuningMarks().catch(e => { console.warn('[data] tuning marks skipped:', String(e).slice(0, 120)); return null; }),
     ]);
     const pianos = pr.pianos;
-    try { mergeComing(pianos, comingRows); } catch (e) { console.warn('[data] won_coming merge skipped:', String(e).slice(0, 120)); }
+    let wonNameCheck = [];
+    try { wonNameCheck = mergeComing(pianos, comingRows, nameAnswers); } catch (e) { console.warn('[data] won_coming merge skipped:', String(e).slice(0, 120)); }
     const { events, tunings } = cal;
     // the queue needs the tuning calendar to leave out booked pianos — on a
     // freshly started instance it is still loading, so say so instead of
@@ -168,6 +170,7 @@ export default async (req) => {
     } catch (e) { console.warn('[data] tuning queue skipped:', String(e).slice(0, 120)); }
     const payload = {
       pianos, events, crew: crewToday(events), tunings,
+      wonNameCheck,   // sales matched to a Piano Log row by first + last name only — Melissa's admin brief asks her to confirm
       ...tqPart,
       fetchedAt: new Date().toLocaleString('sv-SE', { timeZone: TZ }).replace(' ', 'T'),
       stale: false, calendarConfigured: events.length > 0 || calCache.icsConfigured,
@@ -196,19 +199,88 @@ async function fetchComing() {
   if (!r.ok) throw new Error('won_coming ' + r.status);
   return r.json();
 }
+/* Melissa's answers to "is this the same piano?" (Mark 12/21): App Setting
+ * won_name_matches = "<handoff id>:ok, <handoff id>:no, …" — saved from the
+ * piano card's ✓/✗ buttons. Read with the other feeds; unreachable = no answers. */
+async function fetchNameAnswers() {
+  const r = await fetch('https://blpsalesapp.netlify.app/.netlify/functions/app-settings?key=pianoman', { signal: AbortSignal.timeout(4000) });
+  if (!r.ok) throw new Error('app-settings ' + r.status);
+  const j = await r.json();
+  const out = {};
+  String((j.settings || {}).won_name_matches || '').split(',').forEach(x => {
+    const m = /^\s*([A-Za-z0-9_-]+)\s*:\s*(ok|no)\s*$/i.exec(x);
+    if (m) out[m[1]] = m[2].toLowerCase();
+  });
+  return out;
+}
+/* Which Piano Log row is this sale's piano? (Mark 12/21, Melissa's request
+ * 120926terry22). A handoff is sent before anyone knows the serial, and
+ * nothing copies a serial back from the Piano Log, so matching on serial
+ * alone left every no-serial sale in Coming Soon for good, a second copy of
+ * a piano already on the map (Lindsay Lindsey's Steinway 37055, Gina Cain's
+ * Bernhard Steiner). Same rule as the bridge's wonScope_ (where the 🏆 shop
+ * notes land): serial first, else the client's whole name in the row's
+ * Owner cell ('full'), else first AND last name as whole words ('firstlast',
+ * "Jill Tabatabaei or Stewart" → an owner with "Jill … Stewart"); names under
+ * 4 letters never match; rentals never count (renting one of ours is not the
+ * sold piano arriving); two rows for one client → the make in the sale's
+ * label decides, still two → no match. */
+const normName = t => String(t || '').toLowerCase().replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function wonMatch(h, pianos) {
+  const live = pianos.filter(p => p.active && !p.coming && !/rent/i.test((p.location || '') + ' ' + (p.section || '')));
+  const ser = String(h.serial || '').trim().toLowerCase();
+  if (ser && ser !== '?') {   // a serial match counts even on a rental row (rent-to-own), as it always did
+    const p = pianos.find(q => q.active && !q.coming && String(q.serial || '').trim().toLowerCase() === ser);
+    if (p) return { p, how: 'serial' };
+  }
+  const name = normName(h.lead_name);
+  if (name.length < 4) return null;
+  const toks = name.split(' ').filter(t => t.length >= 2 && t !== '&' && t !== 'and');
+  const fl = toks.length >= 2 ? [toks[0], toks[toks.length - 1]] : null;
+  const word = w => new RegExp('\\b' + w.replace(/[^a-z0-9]/g, '') + '\\b');
+  let hits = [];
+  for (const p of live) {
+    const own = normName(p.owner);
+    if (!own) continue;
+    if (own.includes(name)) hits.push({ p, how: 'full' });
+    else if (fl && word(fl[0]).test(own) && word(fl[1]).test(own)) hits.push({ p, how: 'firstlast' });
+  }
+  if (hits.length > 1 && h.piano) {
+    const makes = normName(h.piano).split(' ').filter(t => t.length >= 4 && !/^\d+$/.test(t));
+    const narrowed = hits.filter(x => makes.some(m => normName(x.p.summary + ' ' + x.p.make).includes(m)));
+    if (narrowed.length) hits = narrowed;
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
 // rows fetched alongside the mirror read (10/7) so the handoff lookup never
 // adds to the response time
-function mergeComing(pianos, rows) {
-  if (!rows || !rows.length || !pianos.length) return;
-  const have = new Set(pianos.filter(p => p.active && p.serial).map(p => p.serial.trim().toLowerCase()));
+function mergeComing(pianos, rows, answers = {}) {
+  const checks = [];
+  if (!rows || !rows.length || !pianos.length) return checks;
   const tmpl = pianos[0];
   const blank = Object.fromEntries(Object.keys(tmpl).map(k => {
     const v = tmpl[k];
     return [k, typeof v === 'boolean' ? false : typeof v === 'number' ? 0 : v && typeof v === 'object' ? (Array.isArray(v) ? [] : {}) : ''];
   }));
+  const real = pianos.slice();   // only Piano Log rows are candidates, never another stand-in
   rows.forEach((h, i) => {
-    if (h.serial && have.has(String(h.serial).trim().toLowerCase())) return; // it's here — the real row shows instead
     const sold = h.created_at ? new Date(h.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+    const m = wonMatch(h, real);
+    const said = answers[h.id];
+    if (m && !(m.how === 'firstlast' && said === 'no')) {
+      // it's here (or has its own Coming Soon row) — the real row shows instead.
+      // A first + last name match waits for Melissa's ✓ in her admin brief and
+      // on the card; ✗ brings the stand-in back.
+      if (m.how === 'firstlast' && said !== 'ok') {
+        const c = { handoffId: h.id, lead: h.lead_name || '', sale: h.piano || '', sold, closedBy: h.closed_by || '',
+          row: m.p.row, serial: m.p.serial || '', piano: m.p.summary || [m.p.make, m.p.model].filter(Boolean).join(' '),
+          owner: String(m.p.owner || '').split('\n')[0].slice(0, 80) };
+        m.p.wonNameCheck = c;
+        checks.push(c);
+      }
+      return;
+    }
+
     const promise = [h.track && h.track !== 'nd' ? h.track : '', h.queue_start && h.queue_start !== 'nd' ? 'starts in ' + h.queue_start : '', h.complete_by && h.complete_by !== 'nd' ? 'done in ' + h.complete_by : ''].filter(Boolean).join(' · ');
     pianos.push({
       ...blank, row: 900000 + i, section: 'WON — PIANO COMING', owner: h.lead_name || 'Client',
@@ -223,6 +295,7 @@ function mergeComing(pianos, rows) {
       coming: true, handoffId: h.id, leadId: h.lead_id || '', portalProjectId: h.portal_project_id || '',
     });
   });
+  return checks;
 }
 
 /* ---------- 🎵 Tuning Queue for the Friday draft (Walter 10/14) ----------

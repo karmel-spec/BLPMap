@@ -7567,6 +7567,46 @@ function secWrap(key, label, content, defOpen = false) {
       <i class="secarrow">${open ? '▾' : '▸'}</i></div>
     <div class="secbody${open ? '' : ' closed'}" data-sec="${key}">${content}</div>`;
 }
+/* 🏆 "Is this the sold piano?" (Mark 12/21, Melissa's request 120926terry22).
+ * A sale handed off with no serial is matched to its Piano Log row by the
+ * client's name (api/data wonMatch), and its Coming Soon stand-in drops off.
+ * A match on first + last name only ("Jill Tabatabaei or Stewart" → owner
+ * "Jill Stewart") asks Melissa to confirm here and in her admin brief. The
+ * answer is App Setting won_name_matches ("<handoff id>:ok|no, …"):
+ * ✓ ends the question; ✗ brings the stand-in back to Coming Soon. */
+const WON_ANSWERED = new Set();   // answered on this device — the feed's copy of the setting lags up to 3 min
+function wonCheckBox(p) {
+  const c = p.wonNameCheck;
+  if (!c || !c.handoffId || WON_ANSWERED.has(c.handoffId)) return '';
+  const can = isSettingsAdmin();
+  return `<div class="woncheck" style="font-size:12px;background:#fbf1dc;border:1px solid #c89a3c;border-radius:8px;padding:7px 10px;margin:6px 0">
+    🏆 <b>Is this ${esc(c.lead)}'s sold piano?</b> ${esc(c.closedBy || 'Their')}${c.closedBy ? "'s" : ''} sale ${esc(c.sold)}${c.sale ? ' (“' + esc(c.sale) + '”)' : ''} has no serial, so it was matched to this piano by first + last name only (owner “${esc(c.owner)}”).
+    ${can ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+      <button type="button" class="wonok" data-v="ok" style="border:1.5px solid #2f7d4f;background:#2f7d4f;color:#fff;border-radius:8px;padding:3px 10px;font-weight:700">✓ Same piano</button>
+      <button type="button" class="wonok" data-v="no" style="border:1.5px solid #9e2020;background:none;color:#9e2020;border-radius:8px;padding:3px 10px;font-weight:700">✗ Not this piano</button>
+      <span class="wonmsg phmsg"></span></div>` : `<div class="lite" style="margin-top:4px">Melissa, Mark or an owner confirms it.</div>`}</div>`;
+}
+async function saveWonCheck(p, v, msg) {
+  const c = p.wonNameCheck;
+  if (!c) return;
+  if (msg) { msg.className = 'wonmsg phmsg'; msg.textContent = 'saving…'; }
+  try {
+    // read the current answers fresh and add this one; the newest 25 are kept
+    // (a setting holds 500 characters — sales older than that are delivered)
+    await loadAppSettings(true);
+    const cur = String(((APPSET.data || {}).settings || {}).won_name_matches || '');
+    const parts = cur.split(',').map(x => x.trim()).filter(x => /^[A-Za-z0-9_-]+\s*:\s*(ok|no)$/i.test(x) && x.split(':')[0].trim() !== c.handoffId);
+    parts.push(c.handoffId + ':' + v);
+    const j = await setPost({action: 'appsetting', key: 'won_name_matches', value: parts.slice(-25).join(', ')});
+    if (!j || !j.ok) throw new Error((j && j.error) || 'not saved');
+    WON_ANSWERED.add(c.handoffId);
+    delete p.wonNameCheck;
+    if (msg) { msg.className = 'wonmsg phmsg ok'; msg.textContent = v === 'ok' ? '✓ saved — confirmed' : '✓ saved — the sale goes back to Coming Soon within a few minutes'; }
+    setTimeout(() => { const b = msg && msg.closest('.woncheck'); if (b && b.isConnected) b.remove(); }, 2500);
+  } catch (e) {
+    if (msg) { msg.className = 'wonmsg phmsg err'; msg.textContent = '✗ ' + e.message; }
+  }
+}
 function popHTML(p) {
   const st = pianoStatus(p);
   const ti = tuningInfo(p);
@@ -7816,6 +7856,7 @@ function popHTML(p) {
         <button class="tempok">✅ Approve</button>
         <button class="tempno">🗑 Not real</button></span>` : ''}
       <span class="tempmsg"></span></div>` : ''}
+    ${wonCheckBox(p)}
     ${p.serial ? ((p.importantNote || '').trim()
       ? `<div class="impnote">❗ <b>IMPORTANT</b> <span class="imptxt">${esc(p.importantNote)}</span>
            <button class="impedit" title="edit / clear">✎</button><span class="impmsg"></span></div>`
@@ -8036,6 +8077,14 @@ function wirePop(p) {
     if (!ev.target.closest('.btn')) return;
     window.open(logLink(p), '_blank', 'noopener');
   };
+  pop.querySelectorAll('.wonok').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    if (b.disabled) return;   // one tap is enough
+    pop.querySelectorAll('.wonok').forEach(x => { x.disabled = true; x.style.opacity = '.6'; });
+    saveWonCheck(p, b.dataset.v, pop.querySelector('.wonmsg')).finally(() => {
+      pop.querySelectorAll('.wonok').forEach(x => { x.disabled = false; x.style.opacity = ''; });
+    });
+  });
   const cgo = pop.querySelector('.cabgo2');
   if (cgo) cgo.onclick = ev => {
     ev.stopPropagation();

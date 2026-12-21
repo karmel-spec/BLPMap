@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-21.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-21.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -10298,6 +10298,7 @@ function buildShopManagerReport_(dayOffset) {
   R.soldPending = pianos.filter(function (p) {
     return /sold or completed but not delivered/i.test(p.section || '');
   });
+  R.wonNameCheck = data.wonNameCheck || [];   // 🏆 first + last name matches for Melissa (Mark 12/21)
 
   // housekeeping (what the old daily report covered)
   R.unplaced = pianos.filter(function (p) {
@@ -10970,6 +10971,23 @@ function adminBriefHtml_(R) {
     }));
   }
 
+  // 🏆 sales matched to a piano by first + last name only (Mark 12/21, Melissa's
+  // request 120926terry22): a handoff with no serial is matched to its Piano
+  // Log row by the client's name (api/data wonMatch) so it stops showing twice;
+  // a partial name match waits here, every morning, for Melissa's ✓ or ✗ on
+  // the piano's card (App Setting won_name_matches)
+  if ((R.wonNameCheck || []).length) {
+    sec('🏆', 'Is this the sold piano?', R.wonNameCheck.length,
+      'These sales have no serial, so the Store Map matched each to a Piano Log row by first + last name only. Open the card and tap ✓ Same piano or ✗ Not this piano. ✗ puts the sale back in Coming Soon.');
+    ul(R.wonNameCheck.slice(0, 12).map(function (c) {
+      var link = APP_URL + '/#piano=' + encodeURIComponent(c.serial || '');
+      return '<b>' + esc_(c.lead) + '</b> — ' + esc_(c.closedBy ? c.closedBy + '’s' : 'the') + ' sale ' + esc_(c.sold)
+        + (c.sale ? ' (“' + esc_(c.sale) + '”)' : '') + '<br><span style="font-size:12px">matched to '
+        + (c.serial ? '<a href="' + link + '">' + esc_(c.piano) + ' · ' + esc_(c.serial) + '</a>' : '<b>' + esc_(c.piano) + '</b> (Piano Log row ' + c.row + ')')
+        + ' <span style="color:#8a847b">· owner “' + esc_(c.owner) + '”</span></span>';
+    }));
+  }
+
   // 🛠 open time-clock fix requests (Brigham 8/26) — filed from the
   // dashboard's "Request a time fix"; a request leaves this brief the moment
   // someone marks it ✓ Resolved on the Time Clock Adjustments report
@@ -11052,7 +11070,7 @@ function adminBriefHtml_(R) {
 }
 function adminAlerts_(R) {
   return R.noPlan.length + R.adminDrift.length + (R.photosNeeded || []).length
-    + R.noAddress.length + R.soldPending.length + R.missingArrivals.length;
+    + R.noAddress.length + R.soldPending.length + R.missingArrivals.length + (R.wonNameCheck || []).length;
 }
 // Requests tab rows filed in the ~26 h before refDate (the brief runs ~6 AM,
 // so this is "since yesterday's brief"), newest first
