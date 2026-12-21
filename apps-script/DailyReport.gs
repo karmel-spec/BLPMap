@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-18.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-21.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8232,6 +8232,11 @@ function smRentalCheck_(allPianos, refDate) {
     if (!RENT_RE.test(title) && !RENT_RE.test(purpose)) return;
     if (/\b(1|one)[- ]day\b/i.test(title + ' ' + purpose) || /cancel/i.test(title)) return;
     var pickup = /pick\s?-?up|pickup|end of rental/i.test(title) || /PIANO PICK/i.test(desc) || /end of rental/i.test(purpose);
+    // a combined job that DELIVERS a rental and picks up something else (Mark 12/21:
+    // "Deliver rental spinet + pickup Yamaha grand" read as the Baldwin's end of rental)
+    // is the rental's delivery — a pickup only when the rental itself is ending
+    var delivers = /deliver/i.test(title) && RENT_RE.test(title) || /rental\s+delivery|rental\s*\(\s*delivery\s*\)/i.test(desc);
+    if (pickup && delivers && !/end of\b[^.\n]{0,25}\brental/i.test(title + ' ' + purpose)) pickup = false;
     var p = null, hm = /#\s*([A-Za-z0-9-]{4,})/.exec(text);
     if (hm && bySerial[hm[1].toLowerCase()]) p = bySerial[hm[1].toLowerCase()];
     if (!p) {
