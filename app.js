@@ -5456,12 +5456,43 @@ function qcGlow(p, cx, cy, sc) {
   if (!p || !QCQ.pending.has(String(p.serial || ''))) return '';
   return `<circle class="qcglow" cx="${cx}" cy="${cy}" r="${(15 * sc).toFixed(1)}"/>`;
 }
+// Mini-QC waits count SHOP HOURS only (Mark 12/21: Chickering 3720, sent Fri
+// 2:40 PM and passed Mon 9:55 AM, read "2 d 19 h" — it was 3 h 15 min of shop
+// time). Shop hours = 8:00–4:00 Mon–Fri, Mountain time; Thanksgiving,
+// Christmas Day and New Year's Day are closed (same days as the bridge's
+// shopClosed_).
+function denverMs(y, mo, d, h) {
+  const guess = Date.UTC(y, mo - 1, d, h);
+  const p = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', hourCycle: 'h23',
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric'}).formatToParts(new Date(guess));
+  const g = k => Number((p.find(x => x.type === k) || {}).value);
+  return guess - (Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - guess);
+}
+function shopClosedDay(y, mo, d) {
+  if (mo === 12 && d === 25) return true;
+  if (mo === 1 && d === 1) return true;
+  return mo === 11 && d >= 22 && d <= 28 && new Date(Date.UTC(y, 10, d)).getUTCDay() === 4;   // Thanksgiving
+}
+function shopMinutes(fromMs, toMs) {
+  if (!(toMs > fromMs)) return 0;
+  const ymd = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit'})
+    .format(new Date(fromMs)).split('-').map(Number);
+  let day = new Date(Date.UTC(ymd[0], ymd[1] - 1, ymd[2])), total = 0;
+  for (let i = 0; i < 400; i++) {
+    const y = day.getUTCFullYear(), mo = day.getUTCMonth() + 1, d = day.getUTCDate(), dow = day.getUTCDay();
+    if (denverMs(y, mo, d, 0) >= toMs) break;
+    if (dow >= 1 && dow <= 5 && !shopClosedDay(y, mo, d)) {
+      const a = Math.max(denverMs(y, mo, d, 8), fromMs), b = Math.min(denverMs(y, mo, d, 16), toMs);
+      if (b > a) total += b - a;
+    }
+    day = new Date(Date.UTC(y, mo - 1, d + 1));
+  }
+  return Math.round(total / 60000);
+}
 function qcWait(iso) {
-  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const m = shopMinutes(new Date(iso).getTime(), Date.now());
   if (m < 60) return m + ' min';
-  const h = Math.floor(m / 60);
-  if (h < 24) return h + ' h ' + (m % 60) + ' min';
-  return Math.floor(h / 24) + ' d ' + (h % 24) + ' h';
+  return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
 }
 function qcWhen(iso) {
   const d = new Date(iso);
@@ -5503,7 +5534,7 @@ function qcQueueTable() {
       ? `<b>${pending.length}</b> mini-QC${pending.length === 1 ? '' : 's'} waiting${inspector ? ` · inspector on duty: <b>${esc(inspector)}</b> (PRSB: <b>${esc(prsbInspector)}</b>)` : ''}${pending.some(r => r.escalated) ? ` · <span class="qcesc">⏰ ${pending.filter(r => r.escalated).length} past the escalation window</span>` : ''}`
       : 'Nothing waiting — every requested mini-QC has a verdict. 🎉'}
       <button class="qcrefresh" title="refresh">↻</button></div>
-    <table><tr><th>PIANO</th><th>PHASE → NEXT</th><th>REQUESTED BY</th><th>WAITING SINCE</th><th>PROGRESS</th><th></th></tr>
+    <table><tr><th>PIANO</th><th>PHASE → NEXT</th><th>REQUESTED BY</th><th title="shop hours only: 8:00–4:00 Mon–Fri, holidays closed">WAITING SINCE<br><small>(shop hours)</small></th><th>PROGRESS</th><th></th></tr>
     ${pending.map(row).join('') || '<tr><td colspan="6" class="empty">No open requests.</td></tr>'}</table>
     <h4 class="qch4">Decided in the last 14 days</h4>
     <table><tr><th>PIANO</th><th>PHASE</th><th>REQUESTED BY</th><th>DECIDED</th><th>OUTCOME</th><th></th></tr>
