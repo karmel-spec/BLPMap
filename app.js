@@ -17204,7 +17204,11 @@ function myClockHistory() {
     const g = days[d];
     const payMin = g.pay.reduce((a, r) => a + (r.end ? (r.minutes || 0) : Math.max(0, (Date.now() - new Date(r.start)) / 60000)), 0);
     const punches = !showPay ? '' : g.pay.map(r => `<span style="white-space:nowrap">${fmtT(r.start)} → ${r.end ? fmtT(r.end) : '<b style="color:#2f7d4f">on clock</b>'}${!r.end || (r.minutes || 0) > 1 ? '' : ' <b style="color:#9e2020">(0 min?)</b>'}</span>`).join(' · ');
-    const pianos = !showTl ? '' : g.tl.map(r => `<div style="margin-left:14px;color:#6f6a63;font-size:11.5px">🎹 ${esc(r.phase || '')} — #${esc(r.serial || '')} · ${fmtHM(r.minutes || 0)}${r.end ? '' : ' <b style="color:#2f7d4f">open</b>'}</div>`).join('');
+    /* Each piano session shows its start–end times, in clock order (Alex
+     * 12/18, request 121826martin07): when he forgets to clock into a job he
+     * back-fills the gap, and needs to see exactly when the recorded sessions
+     * ran instead of guessing from their lengths. */
+    const pianos = !showTl ? '' : g.tl.slice().sort((a, b) => String(a.start).localeCompare(String(b.start))).map(r => `<div style="margin-left:14px;color:#6f6a63;font-size:11.5px">🎹 ${esc(r.phase || '')} — #${esc(r.serial || '')} · ${fmtHM(r.minutes || 0)} · <span style="white-space:nowrap">${fmtT(r.start)}–${r.end ? fmtT(r.end) : '<b style="color:#2f7d4f">open</b>'}</span></div>`).join('');
     return `<div style="padding:6px 0;border-top:1px solid #f0ece5">
       <div style="display:flex;gap:8px;align-items:baseline"><b style="min-width:86px">${dayLabel(d)}</b>
         <span style="flex:1">${punches || (showPay ? '<span class="dim">no day punch</span>' : '')}</span>
