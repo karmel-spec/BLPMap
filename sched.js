@@ -256,11 +256,12 @@ function parseCSV(text){
 // owners/admins only since 11/12, so Google's gviz CSV answers a manager who isn't
 // one with a sign-in page — their reports stopped at the July snapshot (or worse,
 // the sign-in page was parsed as reports). gviz stays as the fallback.
-async function reportYearRows(gid){
+async function reportYearRows(gid, year=YEAR){
   try{
-    const j = await (await fetch(`https://blpsalesapp.netlify.app/.netlify/functions/weekly-report?year=${YEAR}`)).json();
+    const j = await (await fetch(`https://blpsalesapp.netlify.app/.netlify/functions/weekly-report?year=${year}`)).json();
     if(j && j.ok && Array.isArray(j.values) && j.values.length > 1) return j.values.map(r => r.map(c => String(c == null ? "" : c)));
   }catch(e){}
+  if(!gid) throw new Error("no "+year+" report tab");
   const r = await fetch(`https://docs.google.com/spreadsheets/d/${CONFIG.REPORT_SHEET}/gviz/tq?tqx=out:csv&headers=0&gid=${gid}`);
   const text = await r.text();
   if(/^\s*<!DOCTYPE|<html/i.test(text)) throw new Error("report sheet needs sign-in");
@@ -305,22 +306,28 @@ async function boot(){
     gviz(CONFIG.PIANOLOG_SHEET, "Piano Log").catch(()=>[]),
   ]);
   REPORTS = hist; SEQ = seq; NOTES = notes; REFINISH = refin; PLOG = plog;
-  // live refresh of current-year reports
-  try{
-    const gid = Object.keys(hist.tabs||{}).find(g=>hist.tabs[g].year===YEAR);
-    if(gid){
-      const rows = await reportYearRows(gid);
+  /* live refresh of the year tab(s) (Mark 12/26): read straight by year from
+   * the sales app. It used to need the tab listed in the July history snapshot,
+   * so a NEW year's tab (2027) was never read and from Jan 1 the Planner saw no
+   * current reports — the roster is built from recent reports, so lanes would
+   * have gone. In January and February last year's tab is read too: last
+   * week's report and the carry-overs still sit there (the report form's rule). */
+  const years = new Date().getMonth() < 2 ? [YEAR-1, YEAR] : [YEAR];
+  await Promise.all(years.map(async y=>{
+    try{
+      const gid = Object.keys(hist.tabs||{}).find(g=>hist.tabs[g].year===y);
+      const rows = await reportYearRows(gid, y);
       const dates = rows[0].slice(1);
       const fresh=[];
       rows.slice(1).forEach(r=>{ const tech=(r[0]||"").trim(); if(!tech)return;
         r.slice(1).forEach((cell,i)=>{ cell=(cell||"").trim(); if(!cell||/^n\/?a$/i.test(cell))return;
           const m=/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec((dates[i]||"").trim());
           const isoD = m?`${m[3].length===2?"20"+m[3]:m[3]}-${String(m[1]).padStart(2,"0")}-${String(m[2]).padStart(2,"0")}`:null;
-          fresh.push({tech,date:isoD,year:YEAR,text:cell}); });
+          fresh.push({tech,date:isoD,year:y,text:cell}); });
       });
-      if(fresh.length) REPORTS.entries = REPORTS.entries.filter(e=>e.year!==YEAR).concat(fresh);
-    }
-  }catch(e){}
+      if(fresh.length) REPORTS.entries = REPORTS.entries.filter(e=>e.year!==y).concat(fresh);
+    }catch(e){}
+  }));
   await fetchRosterOverrides();
   buildRoster(); buildPianoIndex();
   schedRerender();
