@@ -21180,7 +21180,12 @@ function daySugPhase(p, want, tl) {
     // each tuning has its own clock choice; the delivery / rental QC is Post Sale QC
     if (/\brental\s+tun(e|ing)$/i.test(w) && !inShopwork(p)) return 'Rental Tuning';
     if (/\b(pre-?delivery|delivery|rental)\s+tun(e|ing)$/i.test(w)) return 'Pre-Delivery Tuning';
-    if (/\b(pre-?delivery|delivery|rental)\s+qc$/i.test(w) && opts.includes('Post Sale QC')) return 'Post Sale QC';
+    // QC (Mark 12/26): on a BLP / showroom piano the pre-delivery QC IS the Post Sale
+    // QC; a shop-work piano's only QC is its QC & Assembly phase
+    if (/\b(pre-?delivery|delivery|rental)\s+qc$/i.test(w)) {
+      const qcPick = inShopwork(p) ? 'QC & Assembly' : 'Post Sale QC';
+      if (opts.includes(qcPick)) return qcPick;
+    }
     // "<make> <serial> - Refurb" names no phase (Mark 12/4: one tech does the
     // whole refurb) — offer the refurb phase the card is in now
     if (/^refurb/i.test(w)) {
