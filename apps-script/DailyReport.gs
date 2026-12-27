@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-26.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-26.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -9050,6 +9050,26 @@ function applyScheduleLocked_(req) {
       });
     }
   } catch (eB) { bookedTunes = []; }
+  /* Already-booked QCs (Mark 12/26): Approve only checked tunings, so a
+   * pre-delivery QC Melissa or Mark had typed onto the QC calendar went out a
+   * second time from the plan — week of 12/28: Yamaha 3949471 (Jake 9:30 booked,
+   * plan Jake 12:30) and Kimball 485236 (Jake 11:30 booked, plan McKinly 9:30).
+   * A delivery / rental QC block is skipped when the QC calendar already holds a
+   * QC for that serial from a week before the plan week through its end. Shop
+   * "QC & Assembly" work blocks are not checked — they run over several blocks. */
+  var bookedQcs = [];
+  try {
+    if (qcCal) {
+      var q0 = new Date((plan.weekStart || got.meta.weekStart) + 'T00:00:00'); q0.setDate(q0.getDate() - 7);
+      var q1 = new Date(q0); q1.setDate(q1.getDate() + 14);
+      qcCal.getEvents(q0, q1).forEach(function (ev) {
+        if (ev.isAllDayEvent()) return;
+        var tt = String(ev.getTitle() || '');
+        if (!/\bqc\b/i.test(tt)) return;
+        bookedQcs.push({title: tt, toks: qcSerialToks_(tt), when: Utilities.formatDate(ev.getStartTime(), 'America/Denver', 'EEE M/d h:mm a')});
+      });
+    }
+  } catch (eQb) { bookedQcs = []; }
   // standing rule (Brigham 2026-08-17): every scheduled piano event carries the
   // piano's CURRENT map spot in the Google event's location field (bare value)
   var spotBySerial = {}, plateBySerial = {}, saleBySerial = {};
@@ -9319,6 +9339,12 @@ function applyScheduleLocked_(req) {
            * serial, so search-by-serial works on it. */
           var orgCal = (b[2] === 'tune' && !isField) ? tuneMaster
                      : (b[2] === 'qc' && !isField) ? qcCal : null;
+          if (orgCal === qcCal && qcCal && /\b(?:pre-delivery|rental)\s+qc\s*$/i.test(String(evTitle).replace(/\s*\(see notes\)\s*$/i, ''))) {
+            var qSer = tuneKey_(evTitle).serial;
+            var qHit = qSer ? bookedQcs.filter(function (x) { return x.toks.indexOf(qSer) >= 0; })[0] : null;
+            if (qHit) { alreadyBooked.push(qSer + ' — QC already on the QC calendar ' + qHit.when + ' (' + qHit.title.slice(0, 50) + ')'); return; }
+            if (qSer) bookedQcs.push({title: evTitle, toks: [qSer], when: Utilities.formatDate(d1, 'America/Denver', 'EEE M/d h:mm a') + ' (this plan)'});
+          }
           if (orgCal === tuneMaster && tuneMaster) {
             var tk = tuneKey_(evTitle);
             var hit = tk.serial ? bookedTunes.filter(function (x) { return x.key.serial === tk.serial && x.key.kind === tk.kind; })[0] : null;
@@ -9394,6 +9420,11 @@ var APPLIED_TAG = 'Applied from the Shop Manager schedule proposal';
  * "Tuning: 1893 Steinway Upright … #76197 — Korban" → {76197, tuning};
  * "Kohler & Campbell IJRIG0092 — Tuning" → {IJRIG0092, tuning};
  * "Steinway 76197 — 2nd Tuning" → {76197, 2nd}. */
+// the serial-like words of a QC calendar title, upper-cased ("#3949471", "SN 583056", "R14976")
+function qcSerialToks_(title) {
+  return (String(title || '').match(/[A-Za-z]*\d{3,}[A-Za-z0-9]*/g) || []).map(function (w) { return w.toUpperCase(); })
+    .filter(function (w) { return !/^(18|19|20)\d\d$/.test(w); });
+}
 function tuneKey_(title) {
   var t = String(title || '');
   var kindM = /\b(chip|1st|2nd)\s+tuning/i.exec(t);
