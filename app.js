@@ -21163,11 +21163,12 @@ const daySugName = p => String(p.summary || [p.make, p.model].filter(Boolean).jo
  * too, so Pre-Delivery shows on every piano; Rental only on BLP's own pianos */
 function tuneKindOpts(p) {
   return '<option value="Pre-Delivery Tuning">🚛 Pre-Delivery Tuning</option>'
-    + (inShopwork(p) ? '' : '<option value="Rental Tuning">🔑 Rental Tuning</option>');
+    + (inShopwork(p) ? '' : '<option value="Rental Tuning">🔑 Rental Tuning</option>'
+      + '<option value="Rental QC">🔑 Rental QC</option>');   // the QC before a BLP piano goes out on rental (Mark 12/26)
 }
 function daySugPhase(p, want, tl) {
   const opts = ['Admin / Misc', 'Moving', 'Buffing', 'Rework'].concat(inShopwork(p) ? [] : ['Showroom Tuning'],
-    ['Pre-Delivery Tuning'], inShopwork(p) ? [] : ['Rental Tuning'],
+    ['Pre-Delivery Tuning'], inShopwork(p) ? [] : ['Rental Tuning', 'Rental QC'],
     pianoPhases(p) || PHASES, PHASE_STATES);
   const norm = x => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()
     .split(' ').map(w => w.length > 4 ? w.replace(/(ing|es|e|s)$/, '') : w).join(' ');
@@ -21183,7 +21184,7 @@ function daySugPhase(p, want, tl) {
     // QC (Mark 12/26): on a BLP / showroom piano the pre-delivery QC IS the Post Sale
     // QC; a shop-work piano's only QC is its QC & Assembly phase
     if (/\b(pre-?delivery|delivery|rental)\s+qc$/i.test(w)) {
-      const qcPick = inShopwork(p) ? 'QC & Assembly' : 'Post Sale QC';
+      const qcPick = inShopwork(p) ? 'QC & Assembly' : /\brental\s+qc$/i.test(w) ? 'Rental QC' : 'Post Sale QC';
       if (opts.includes(qcPick)) return qcPick;
     }
     // "<make> <serial> - Refurb" names no phase (Mark 12/4: one tech does the
