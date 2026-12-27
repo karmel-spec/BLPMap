@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-26.5';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-26.6';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8784,7 +8784,8 @@ function saleNotesBySerial_() {
   (live.pianos || []).forEach(function (p) {
     if (!p.serial || !p.active) return;
     out[String(p.serial)] = {piano: String(p.make || '').trim(), row: Number(p.row) || 0,
-                             sale: saleNotesClean_(p.scopeNotes), admin: [], track: String(p.track || '')};
+                             sale: saleNotesClean_(p.scopeNotes), admin: [], track: String(p.track || ''),
+                             shopwork: String(p.section || '').trim().toUpperCase() === 'CUSTOM SHOPWORK'};
     if (p.row >= 2 && p.row < 900000) rows[p.row] = String(p.serial);
   });
   try {
@@ -8822,11 +8823,17 @@ function refurbTitle_(t, o) {
  * already-booked QC or tuning by the serial in it. The date is the DELIVERY
  * (or rental move) date, not the day of the block.
  * Returns {title, note}; any other block comes back as is. */
-function deliveryQcTitle_(title, note, kind) {
+function deliveryQcTitle_(title, note, kind, o) {
   var t = String(title || ''), n = String(note || '');
   t = t.replace(/(\d{1,2}\/\d{1,2})\s+pre-?\s*delivery\s+qc\b/i, '$1 Post Sale QC');   // an already-dated title in the old wording
   var isQc = kind === 'qc' || /\bqc\b/i.test(t);
   var isTune = !isQc && (kind === 'tune' || /\btun(?:e|ing)\b/i.test(t));
+  // a SHOP-WORK piano's only QC is its QC & Assembly phase (Mark 12/26): a QC before
+  // it goes home is never a "Post Sale QC" — the block is "<piano> - QC & Assembly"
+  // (a rental QC is BLP's own piano, never shop work). The note is left as written.
+  if (isQc && o && o.shopwork && /\b(?:pre-?\s*delivery|delivery|post[- ]sale)\s+qc\b/i.test(t)) {
+    return {title: t.replace(/\s*\(see notes\)\s*$/i, '').split(/\s[-\u2013\u2014]\s/)[0].trim() + ' - QC & Assembly', note: n};
+  }
   if (!isQc && !isTune) return {title: t, note: n};
   var dateRe = /\b(?:pre-?\s*)?(delivery|rental|rented)\b(?:\s+(?:on\s+)?(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)[a-z]*\.?)?\s*,?\s*(\d{1,2}\/\d{1,2})(?:\/\d{2,4})?/i;
   var titled = /(?:pre-?\s*)?(?:delivery|rental)\s+(?:qc|tun(?:e|ing))/i.test(t);
@@ -9317,7 +9324,7 @@ function applyScheduleLocked_(req) {
           // refurb blocks: "<make> <serial> - Refurb" for every phase (Mark 12/4)
           evTitle = refurbTitle_(evTitle, saleAll ? saleAll[serialIn_(evTitle, saleAll)] : null);
           // delivery / rental QC + tuning: "<piano> - 12/29 Post Sale QC | Pre-Delivery Tuning", no date note (Mark 12/26)
-          var dq = deliveryQcTitle_(evTitle, b[4], b[2]);
+          var dq = deliveryQcTitle_(evTitle, b[4], b[2], saleAll ? saleAll[serialIn_(evTitle, saleAll)] : null);
           evTitle = dq.title;
           var bNote = dq.note;
           var ck = calKey_(evTitle, d1);
