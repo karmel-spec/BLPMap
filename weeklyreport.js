@@ -290,6 +290,22 @@ function wrCalPiano(title) {
     const r = WR_CAL_SERIAL_RE.exec(rest) || /^([A-Za-z][A-Za-z.&' ]*?)\s+(?:[A-Za-z.&' ]+\s+)*?([A-Za-z]{0,4}\d{4,9}[A-Za-z]?)\s*$/.exec(rest);
     if (r) return {label: `${r[1].trim()} ${r[2]}`, serial: r[2], work: pre[1].trim()};
   }
+  // any other "<work>: <piano>" or "<M/D> <work> - <piano>" (Mark 12/26 — Jake's
+  // "QC for delivery tomorrow: Steinway 189150" and "12/22 Rental QC - Kimball D96158"
+  // never reached his report): the piano is the make + serial at the end
+  if (!/#/.test(t)) {
+    const tail = rest => {
+      rest = String(rest || '').replace(/^\d{4}\s+/, '').trim();
+      const r = /^([A-Za-z][A-Za-z.&' ]*?)\s+(?:[A-Za-z.&' ]+\s+)*?([A-Za-z]{0,4}\d{4,9}[A-Za-z]?)\s*$/.exec(rest);
+      return r ? {label: `${r[1].trim()} ${r[2]}`, serial: r[2]} : null;
+    };
+    const col = /^([A-Za-z][A-Za-z ]{1,40}?)\s*:\s*(.+)$/.exec(t);
+    const pc = col && !/^tuning$/i.test(col[1].trim()) ? tail(col[2]) : null;
+    if (pc) return {...pc, work: col[1].trim()};
+    const dash = /^\d{1,2}\/\d{1,2}\s+(.+?)\s+[-–—]\s+(.+)$/.exec(t);
+    const pd = dash ? tail(dash[2]) : null;
+    if (pd) return {...pd, work: dash[1].trim()};
+  }
   let m = /#\s*([A-Za-z0-9-]{3,})/.exec(t);
   if (m) {
     const summary = t.replace(/^tuning:?\s*/i, '').split('#')[0];
@@ -299,13 +315,17 @@ function wrCalPiano(title) {
     const brand = ex ? ex.brand : (words.join(' ') || 'Piano');
     return {label: `${brand} ${m[1]}`, serial: m[1], work: /^tuning\b/i.test(t) ? 'Tuning' : ''};
   }
+  // a leading year ("1875 Hallet Davis Upright 22947 - 2nd Tuning", Mark 12/26) is dropped
+  t = t.replace(/^\d{4}\s+(?=[A-Za-z])/, '');
   m = WR_CAL_SERIAL_RE.exec(t);
   if (!m) return null;
   const work = t.slice(m[0].length).replace(/\s*—\s*[A-Z][a-z]+(\s+[A-Z][a-z]+)?\s*$/, '').replace(/^\s*[-–—:]\s*/, '').trim() || (/^tuning\b/i.test(t) ? 'Tuning' : '');
   return {label: `${m[1].trim()} ${m[2]}`, serial: m[2], work};
 }
 const wrCalUrl = (mon, sat) => BRIDGE_URL + '?' + new URLSearchParams({fn: 'calevents', key: 'pianoman', cal: WR.me, from: mon.toISOString(), to: sat.toISOString()});
-async function wrSeedFromCalendar(seededKey) {
+// add = keep what is on the form (carry-overs, pianos added by hand) and only add the
+// missing ones; otherwise (Korban) the list is exactly this week's pianos
+async function wrSeedFromCalendar(seededKey, addOnly) {
   // another week's fill still running: try this one again in a moment
   if (WR.calBusy) { delete WR.calDone[seededKey]; setTimeout(() => { if (WR.ov && WR.ov.isConnected) wrRenderForm(); }, 2500); return; }
   WR.calBusy = true;
@@ -335,13 +355,37 @@ async function wrSeedFromCalendar(seededKey) {
       const hj = await wrJson(`${WR_HW_API}?${q2}`, null, 12000);
       (hj && hj.marks || []).forEach(m => add(String(m.serial).toLowerCase(), m.label || m.serial, 'Hardware queue', dayOf(m.day + 'T12:00') + ` · ${m.what}`));
     } catch (e) { /* the calendar pianos still fill */ }
-    // THIS week's pianos only; one he added by hand stays, one that is on the
-    // calendar keeps his status and notes and takes the tag
-    const items = saved.filter(i => i.src === 'added by hand');
-    bySerial.forEach(it => {
-      const ex = saved.find(i => i.src !== 'added by hand' && i.piano === it.piano);
-      items.push(ex ? {...ex, kind: it.kind, src: it.src} : it);
-    });
+    // every piano clocked into this week (Mark 12/26 — Jake clocked five QC /
+    // service pianos the week of 12/24 and his report showed only the Wick)
+    try {
+      const days = Math.min(60, Math.max(8, Math.ceil((Date.now() - mon.getTime()) / 86400000) + 2));
+      const cj = await wrJson(`${WR_CLOCK_API}?key=pianoman&days=${days}`, null, 12000);
+      const all = (S.data && S.data.pianos) || [];
+      (cj && cj.tl || []).filter(r => r && !r.voided && r.serial && wrPaTechEq(r.tech, WR.me)
+        && new Date(r.start) >= mon && new Date(r.start) < sat)
+        .sort((a, b) => String(a.start).localeCompare(String(b.start))).forEach(r => {
+          const sn = String(r.serial).trim();
+          if (!/\d{3,}/.test(sn) || /^(outside|tidy|mgmt|maint|keys|fake)/i.test(sn)) return;   // shop projects, not pianos
+          const p = all.find(x => String(x.serial || '').trim().toLowerCase() === sn.toLowerCase());
+          add(sn.toLowerCase(), p ? `${p.make || 'Piano'} ${p.serial}` : sn, '', dayOf(r.start) + ` · clocked ${r.phase || ''}`.trimEnd());
+        });
+    } catch (e) { /* the calendar pianos still fill */ }
+    // dedupe by serial across "Steinway 189150" / "Steinway B 189150"
+    const serOf = it => { const w = String(it.piano || '').split(/\s+/).filter(x => /\d{3,}/.test(x)); return w.length ? w[w.length - 1].replace(/^#/, '').toLowerCase() : ''; };
+    let items;
+    if (addOnly) {
+      items = saved.slice();
+      const have = new Set(items.map(serOf).filter(Boolean));
+      bySerial.forEach((it, k) => { if (!have.has(k)) { items.push(it); have.add(k); } });
+    } else {
+      // THIS week's pianos only; one he added by hand stays, one that is on the
+      // calendar keeps his status and notes and takes the tag
+      items = saved.filter(i => i.src === 'added by hand');
+      bySerial.forEach(it => {
+        const ex = saved.find(i => i.src !== 'added by hand' && i.piano === it.piano);
+        items.push(ex ? {...ex, kind: it.kind, src: it.src} : it);
+      });
+    }
     lsSet(weekKey, JSON.stringify(items));
     lsSet(seededKey, '1');
     if (WR.ov && WR.ov.isConnected && wrItemsKey() === weekKey) { wrMarkSaved(); wrRenderForm(); }
@@ -356,8 +400,8 @@ function wrSeedItems() {
     return;
   }
   const seededKey = wrItemsKey() + '.seeded';
-  if (lsGet(seededKey)) return;
-  if (!WR.live) return;   // last week's report could not be read — seed when it can
+  if (lsGet(seededKey)) { wrAddWeekPianos(); return; }
+  if (!WR.live) return;   // carry-overs first, then this week's pianos (no doubles)   // last week's report could not be read — seed when it can
   const prev = new Date(wrFri()); prev.setDate(prev.getDate() - 7);
   const pwk = wrWeekKey(wrIso(prev));
   const last = WR.entries.find(e => e.tech === WR.me && wrWeekKey(e.date) === pwk);
@@ -377,6 +421,14 @@ function wrSeedItems() {
   }
   lsSet(seededKey, '1');
   if (items.length) wrSaveItems(items);
+  wrAddWeekPianos();
+}
+// everyone (Mark 12/26): the pianos on their schedule and the ones they clocked
+// into this week are added to the form — checked once each time the app opens
+function wrAddWeekPianos() {
+  if (!WR.me) return;
+  const k = wrItemsKey() + '.weekadd';
+  if (!WR.calDone[k]) { WR.calDone[k] = 1; wrSeedFromCalendar(k, true); }
 }
 
 /* ---------- the form ---------- */
