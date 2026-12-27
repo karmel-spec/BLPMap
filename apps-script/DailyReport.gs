@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-21.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-26.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8763,6 +8763,38 @@ function refurbTitle_(t, o) {
   if (/^regulation$/i.test(m[2]) && !(o && /refurb/i.test(String(o.track || '')))) return s;
   return s.slice(0, m.index) + ' - Refurb' + s.slice(m.index + m[0].length);
 }
+/* Delivery / rental QC and tuning blocks (Mark 12/26): the title carries the
+ * date — "Yamaha 3949471 - 12/29 Pre-Delivery QC", "Yamaha 3949471 - 12/29
+ * Pre-Delivery Tuning", "Baldwin 343593 - 12/29 Rental QC" — and the "Delivery
+ * Tuesday 12/29" calendar note is dropped (anything a manager added after it
+ * stays). The piano stays in the title: the Planner and Approve find an
+ * already-booked QC or tuning by the serial in it. The date is the DELIVERY
+ * (or rental move) date, not the day of the block.
+ * Returns {title, note}; any other block comes back as is. */
+function deliveryQcTitle_(title, note, kind) {
+  var t = String(title || ''), n = String(note || '');
+  var isQc = kind === 'qc' || /\bqc\b/i.test(t);
+  var isTune = !isQc && (kind === 'tune' || /\btun(?:e|ing)\b/i.test(t));
+  if (!isQc && !isTune) return {title: t, note: n};
+  var dateRe = /\b(?:pre-?\s*)?(delivery|rental|rented)\b(?:\s+(?:on\s+)?(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)[a-z]*\.?)?\s*,?\s*(\d{1,2}\/\d{1,2})(?:\/\d{2,4})?/i;
+  var titled = /(?:pre-?\s*)?(?:delivery|rental)\s+(?:qc|tun(?:e|ing))/i.test(t);
+  var dm = dateRe.exec(n) || dateRe.exec(t);
+  if (!dm || !(titled || dateRe.test(n))) return {title: t, note: n};
+  var rental = /rental|rented/i.test(dm[1]) || /rental\s+(?:qc|tun)/i.test(t);
+  var piano = t.replace(/\s*\(see notes\)\s*$/i, '').split(/\s[-\u2013\u2014]\s/)[0].trim();
+  var newTitle = piano + ' - ' + dm[2] + ' ' + (rental ? 'Rental' : 'Pre-Delivery') + (isQc ? ' QC' : ' Tuning');
+  var strip = function (x) {
+    return String(x).replace(dateRe, '').replace(/^\s*[\u00b7\/|;,\-\u2013\u2014]+\s*/, '').replace(/\s*[\u00b7\/|;,\-\u2013\u2014]+\s*$/, '').trim();
+  };
+  var newNote;
+  if (/\[\s*CAL\s*:/i.test(n)) {
+    newNote = n.replace(/\[\s*CAL\s*:\s*([^\]]*)\]/gi, function (whole, inner) {
+      var rest = dateRe.test(inner) ? strip(inner) : String(inner).trim();
+      return rest ? '[CAL: ' + rest + ']' : '';
+    }).trim();
+  } else newNote = dateRe.test(n) ? strip(n) : n.trim();
+  return {title: newTitle, note: newNote};
+}
 function serialIn_(title, map) {
   var runs = String(title || '').match(/[A-Za-z]*\d{3,}[A-Za-z0-9]*/g) || [];
   for (var i = 0; i < runs.length; i++) {
@@ -9210,6 +9242,10 @@ function applyScheduleLocked_(req) {
           var evTitle = String(b[3] || 'Shop work');   // as written — a [CAL: …] in a title stays there (Mark 10/30: Garrett's DHRT titles are on purpose)
           // refurb blocks: "<make> <serial> - Refurb" for every phase (Mark 12/4)
           evTitle = refurbTitle_(evTitle, saleAll ? saleAll[serialIn_(evTitle, saleAll)] : null);
+          // delivery / rental QC + tuning: "<piano> - 12/29 Pre-Delivery QC|Tuning", no date note (Mark 12/26)
+          var dq = deliveryQcTitle_(evTitle, b[4], b[2]);
+          evTitle = dq.title;
+          var bNote = dq.note;
           var ck = calKey_(evTitle, d1);
           // …or a standing event of the tech's own that starts at the same time
           // and says the same thing in longer / shorter words (Mark 11/2): the plan's
@@ -9235,7 +9271,7 @@ function applyScheduleLocked_(req) {
           // Korban's Hardware Buffing Queue: the calendar text only points to the
           // Store Map Hardware Queue (Mark 12/3: the queue is the one source of
           // truth — no job list, no plan deadlines; urgent work is pinned there)
-          var cleanNote = calDescription_(b[4], plan.calNotes === 'cal-only');
+          var cleanNote = calDescription_(bNote, plan.calNotes === 'cal-only');
           if (/hardware buffing queue/i.test(evTitle)) cleanNote = buffingDesc_();
           var saleLines = /hardware buffing queue/i.test(evTitle) ? [] : saleNotesFor_(evTitle).filter(function (l) {
             return cleanNote.toLowerCase().indexOf(l.toLowerCase().slice(0, 40)) < 0;   // not already in the plan note
