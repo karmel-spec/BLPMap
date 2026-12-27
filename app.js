@@ -7938,6 +7938,7 @@ function popHTML(p) {
             <option value="Buffing">🪞 Buffing</option>
             <option value="Rework"${reworkOpen(p) ? ' selected' : ''}>🔁 Rework — fixing earlier work</option>
             ${inShopwork(p) ? '' : '<option value="Showroom Tuning">🎵 Showroom Tuning</option>'}
+            ${tuneKindOpts(p)}
             <option value="" disabled>— shop phases —</option>
             ${opts.map(ph => `<option value="${esc(ph)}">${esc(ph)}</option>`).join('')}
           </select></div>
@@ -21157,8 +21158,16 @@ function daySugPiano(serial) {
 const daySugName = p => String(p.summary || [p.make, p.model].filter(Boolean).join(' ') || '').slice(0, 34);
 /* the block's wording → one of this piano's clock choices; else the phase the
  * tech last clocked on this piano; else null (the tech picks on the card) */
+/* 🚛 Pre-Delivery / 🔑 Rental Tuning (Mark 12/26): their own clock choices, apart
+ * from Showroom Tuning — a shop-work (customer) piano is tuned before it goes home
+ * too, so Pre-Delivery shows on every piano; Rental only on BLP's own pianos */
+function tuneKindOpts(p) {
+  return '<option value="Pre-Delivery Tuning">🚛 Pre-Delivery Tuning</option>'
+    + (inShopwork(p) ? '' : '<option value="Rental Tuning">🔑 Rental Tuning</option>');
+}
 function daySugPhase(p, want, tl) {
   const opts = ['Admin / Misc', 'Moving', 'Buffing', 'Rework'].concat(inShopwork(p) ? [] : ['Showroom Tuning'],
+    ['Pre-Delivery Tuning'], inShopwork(p) ? [] : ['Rental Tuning'],
     pianoPhases(p) || PHASES, PHASE_STATES);
   const norm = x => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()
     .split(' ').map(w => w.length > 4 ? w.replace(/(ing|es|e|s)$/, '') : w).join(' ');
@@ -21167,9 +21176,10 @@ function daySugPhase(p, want, tl) {
     const hit = opts.find(o => o.toLowerCase() === w.toLowerCase()) || opts.find(o => norm(o) === norm(w));
     if (hit) return hit;
     if (/^(showroom )?tuning$/i.test(w) && !inShopwork(p)) return 'Showroom Tuning';
-    // "<piano> - 12/29 Pre-Delivery Tuning" / "- Rental QC" (Mark 12/26 title format):
-    // a delivery tuning is clocked as Showroom Tuning, the QC as Post Sale QC
-    if (/\b(pre-?delivery|delivery|rental)\s+tun(e|ing)$/i.test(w) && !inShopwork(p)) return 'Showroom Tuning';
+    // "<piano> - 12/29 Pre-Delivery Tuning" / "- Rental Tuning" / "- Rental QC" (Mark 12/26):
+    // each tuning has its own clock choice; the delivery / rental QC is Post Sale QC
+    if (/\brental\s+tun(e|ing)$/i.test(w) && !inShopwork(p)) return 'Rental Tuning';
+    if (/\b(pre-?delivery|delivery|rental)\s+tun(e|ing)$/i.test(w)) return 'Pre-Delivery Tuning';
     if (/\b(pre-?delivery|delivery|rental)\s+qc$/i.test(w) && opts.includes('Post Sale QC')) return 'Post Sale QC';
     // "<make> <serial> - Refurb" names no phase (Mark 12/4: one tech does the
     // whole refurb) — offer the refurb phase the card is in now
@@ -21394,6 +21404,7 @@ function dockPhaseOptions(p) {
     <option value="Buffing">🪞 Buffing</option>
     <option value="Rework">🔁 Rework — fixing earlier work</option>
     ${inShopwork(p) ? '' : '<option value="Showroom Tuning">🎵 Showroom Tuning</option>'}
+    ${tuneKindOpts(p)}
     <option value="" disabled>— shop phases —</option>
     ${opts.map(ph => `<option value="${esc(ph)}">${esc(ph)}</option>`).join('')}`;
 }
