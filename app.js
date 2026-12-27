@@ -21183,7 +21183,7 @@ function daySugPhase(p, want, tl) {
     if (/\b(pre-?delivery|delivery|rental)\s+tun(e|ing)$/i.test(w)) return 'Pre-Delivery Tuning';
     // QC (Mark 12/26): on a BLP / showroom piano the pre-delivery QC IS the Post Sale
     // QC; a shop-work piano's only QC is its QC & Assembly phase
-    if (/\b(pre-?delivery|delivery|rental)\s+qc$/i.test(w)) {
+    if (/\b(pre-?delivery|delivery|post[- ]?sale|rental)\s+qc$/i.test(w)) {   // "<piano> - 12/29 Post Sale QC" since 12/26
       const qcPick = inShopwork(p) ? 'QC & Assembly' : /\brental\s+qc$/i.test(w) ? 'Rental QC' : 'Post Sale QC';
       if (opts.includes(qcPick)) return qcPick;
     }

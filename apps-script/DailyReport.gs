@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-26.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-26.5';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8815,7 +8815,7 @@ function refurbTitle_(t, o) {
   return s.slice(0, m.index) + ' - Refurb' + s.slice(m.index + m[0].length);
 }
 /* Delivery / rental QC and tuning blocks (Mark 12/26): the title carries the
- * date — "Yamaha 3949471 - 12/29 Pre-Delivery QC", "Yamaha 3949471 - 12/29
+ * date — "Yamaha 3949471 - 12/29 Post Sale QC", "Yamaha 3949471 - 12/29
  * Pre-Delivery Tuning", "Baldwin 343593 - 12/29 Rental QC" — and the "Delivery
  * Tuesday 12/29" calendar note is dropped (anything a manager added after it
  * stays). The piano stays in the title: the Planner and Approve find an
@@ -8824,6 +8824,7 @@ function refurbTitle_(t, o) {
  * Returns {title, note}; any other block comes back as is. */
 function deliveryQcTitle_(title, note, kind) {
   var t = String(title || ''), n = String(note || '');
+  t = t.replace(/(\d{1,2}\/\d{1,2})\s+pre-?\s*delivery\s+qc\b/i, '$1 Post Sale QC');   // an already-dated title in the old wording
   var isQc = kind === 'qc' || /\bqc\b/i.test(t);
   var isTune = !isQc && (kind === 'tune' || /\btun(?:e|ing)\b/i.test(t));
   if (!isQc && !isTune) return {title: t, note: n};
@@ -8833,7 +8834,9 @@ function deliveryQcTitle_(title, note, kind) {
   if (!dm || !(titled || dateRe.test(n))) return {title: t, note: n};
   var rental = /rental|rented/i.test(dm[1]) || /rental\s+(?:qc|tun)/i.test(t);
   var piano = t.replace(/\s*\(see notes\)\s*$/i, '').split(/\s[-\u2013\u2014]\s/)[0].trim();
-  var newTitle = piano + ' - ' + dm[2] + ' ' + (rental ? 'Rental' : 'Pre-Delivery') + (isQc ? ' QC' : ' Tuning');
+  // the QC before a sale delivery is the Post Sale QC — the calendar says what the
+  // tech clocks (Mark 12/26); the tuning keeps "Pre-Delivery Tuning", its own clock choice
+  var newTitle = piano + ' - ' + dm[2] + ' ' + (rental ? 'Rental' : isQc ? 'Post Sale' : 'Pre-Delivery') + (isQc ? ' QC' : ' Tuning');
   var strip = function (x) {
     return String(x).replace(dateRe, '').replace(/^\s*[\u00b7\/|;,\-\u2013\u2014]+\s*/, '').replace(/\s*[\u00b7\/|;,\-\u2013\u2014]+\s*$/, '').trim();
   };
@@ -9313,7 +9316,7 @@ function applyScheduleLocked_(req) {
           var evTitle = String(b[3] || 'Shop work');   // as written — a [CAL: …] in a title stays there (Mark 10/30: Garrett's DHRT titles are on purpose)
           // refurb blocks: "<make> <serial> - Refurb" for every phase (Mark 12/4)
           evTitle = refurbTitle_(evTitle, saleAll ? saleAll[serialIn_(evTitle, saleAll)] : null);
-          // delivery / rental QC + tuning: "<piano> - 12/29 Pre-Delivery QC|Tuning", no date note (Mark 12/26)
+          // delivery / rental QC + tuning: "<piano> - 12/29 Post Sale QC | Pre-Delivery Tuning", no date note (Mark 12/26)
           var dq = deliveryQcTitle_(evTitle, b[4], b[2]);
           evTitle = dq.title;
           var bNote = dq.note;
@@ -9390,7 +9393,7 @@ function applyScheduleLocked_(req) {
            * serial, so search-by-serial works on it. */
           var orgCal = (b[2] === 'tune' && !isField) ? tuneMaster
                      : (b[2] === 'qc' && !isField) ? qcCal : null;
-          if (orgCal === qcCal && qcCal && /\b(?:pre-delivery|rental)\s+qc\s*$/i.test(String(evTitle).replace(/\s*\(see notes\)\s*$/i, ''))) {
+          if (orgCal === qcCal && qcCal && /\b(?:pre-delivery|post[- ]sale|rental)\s+qc\s*$/i.test(String(evTitle).replace(/\s*\(see notes\)\s*$/i, ''))) {
             var qSer = tuneKey_(evTitle).serial;
             var qHit = qSer ? bookedQcs.filter(function (x) { return x.toks.indexOf(qSer) >= 0; })[0] : null;
             if (qHit) { alreadyBooked.push(qSer + ' — QC already on the QC calendar ' + qHit.when + ' (' + qHit.title.slice(0, 50) + ')'); return; }
