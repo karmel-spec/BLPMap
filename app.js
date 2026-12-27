@@ -21167,6 +21167,10 @@ function daySugPhase(p, want, tl) {
     const hit = opts.find(o => o.toLowerCase() === w.toLowerCase()) || opts.find(o => norm(o) === norm(w));
     if (hit) return hit;
     if (/^(showroom )?tuning$/i.test(w) && !inShopwork(p)) return 'Showroom Tuning';
+    // "<piano> - 12/29 Pre-Delivery Tuning" / "- Rental QC" (Mark 12/26 title format):
+    // a delivery tuning is clocked as Showroom Tuning, the QC as Post Sale QC
+    if (/\b(pre-?delivery|delivery|rental)\s+tun(e|ing)$/i.test(w) && !inShopwork(p)) return 'Showroom Tuning';
+    if (/\b(pre-?delivery|delivery|rental)\s+qc$/i.test(w) && opts.includes('Post Sale QC')) return 'Post Sale QC';
     // "<make> <serial> - Refurb" names no phase (Mark 12/4: one tech does the
     // whole refurb) — offer the refurb phase the card is in now
     if (/^refurb/i.test(w)) {

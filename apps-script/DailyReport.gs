@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-26.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-26.4';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -873,7 +873,8 @@ function deleteTuning_(req) {
       var t = evs[k].getTitle();
       // "Tuning: …" or the shop-work title "<piano> <serial> - 1st/2nd/Chip Tuning"
       // (since 12/3 — Mark 12/16: cancelling 55383's 2nd Tuning found nothing)
-      if (!(t.indexOf('Tuning') === 0 || /\s-\s*(1st|2nd|chip) tuning\s*$/i.test(t)) || t.indexOf(serial) < 0) continue;
+      // …and Approve's "<piano> - 12/29 Pre-Delivery Tuning" / "- Rental Tuning" / "- Tuning" (Mark 12/26)
+      if (!(t.indexOf('Tuning') === 0 || /\s-\s*(1st|2nd|chip) tuning\s*$/i.test(t) || /\s-\s[^-]*\btuning\s*$/i.test(t)) || t.indexOf(serial) < 0) continue;
       if (onlyDay && Utilities.formatDate(evs[k].getStartTime(), 'America/Denver', 'yyyy-MM-dd') !== onlyDay) continue;
       removed.push({cal: cals[i], title: t,
         start: Utilities.formatDate(evs[k].getStartTime(), 'America/Denver', 'EEE MMM d h:mm a'),
@@ -1066,7 +1067,9 @@ function fillHeldTunings_(req) {
           };
           var rl = master.getEvents(open[0].start, new Date(now.getTime() + 42 * 86400000)).filter(function (ev) {
             var t = ev.getTitle() || '', d = ev.getDescription() || '';
-            if (!/tun(e|ing)/i.test(t) || /deliver|concert|recital|moving|pick ?up/i.test(t + ' ' + d)) return false;
+            // "… - 12/29 Rental Tuning" keeps its timing like a delivery (Mark 12/26: the
+            // "Delivery <date>" note that used to protect it is gone from the title format)
+            if (!/tun(e|ing)/i.test(t) || /deliver|rental\s+tun|concert|recital|moving|pick ?up/i.test(t + ' ' + d)) return false;
             return rushOf(t) >= 0;
           }).sort(function (a, b) { return (rushOf(a.getTitle()) - rushOf(b.getTitle())) || (a.getStartTime() - b.getStartTime()); });
           var rSeen = {};
