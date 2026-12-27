@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-26.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-26.3';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -1604,6 +1604,13 @@ function doPost(e) {
       var mve = moveEvent_(req);
       if (mve.ok && !mve.dryrun) logAct_(who, 'Calendar event moved', req.serial, mve.before + ' → ' + mve.after);
       return json_(mve);
+    }
+    if (req.action === 'bookqc') {
+      // one QC at a set time on the QC calendar, the tech invited quietly
+      // (Mark 12/26: Curtis's Hailun V87179 pre-delivery QC after Korban's tuning)
+      var bq = bookQc_(req);
+      if (bq.ok && !bq.dryrun) logAct_(who, 'QC booked', req.serial, bq.title + ' · ' + bq.when + ' · ' + bq.tech);
+      return json_(bq);
     }
     if (req.action === 'delservice') {
       // remove ONE service appointment from the QC calendar (Walter 10/16):
@@ -4816,13 +4823,54 @@ function moveEvent_(req) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || !/^\d{2}:\d{2}$/.test(nt)) return {error: 'newDate / newTime malformed'};
   var dur = ev.getEndTime() - ev.getStartTime();
   var ns = new Date(nd + 'T' + nt + ':00'), ne = new Date(ns.getTime() + dur);
+  // newEndTime (Mark 12/26): shorten / lengthen it — Curtis's all-day Conover
+  // block trimmed to make room for a hand-booked QC
+  var net = String(req.newEndTime || '').trim();
+  if (net) {
+    if (!/^\d{2}:\d{2}$/.test(net)) return {error: 'newEndTime malformed'};
+    ne = new Date(nd + 'T' + net + ':00');
+    if (ne <= ns) return {error: 'newEndTime must be after the start'};
+  }
   var newTitle = String(req.newTitle || '').trim();
   var after = Utilities.formatDate(ns, tz, 'EEE, MMM d h:mm a') + '–' + Utilities.formatDate(ne, tz, 'h:mm a') + ' "' + (newTitle || ev.getTitle()) + '"';
   if (!req.dryrun) {
-    if (nd !== date || nt !== time) { ev.setTime(ns, ne); if (/tun(e|ing)/i.test(ev.getTitle() || '')) tuneLocSync_(ev, serial); }
+    if (nd !== date || nt !== time || net) { ev.setTime(ns, ne); if (/tun(e|ing)/i.test(ev.getTitle() || '')) tuneLocSync_(ev, serial); }
     if (newTitle) ev.setTitle(newTitle);
   }
   return {ok: true, dryrun: !!req.dryrun, before: before, after: after, guests: (function () { try { return ev.getGuestList().map(function (g) { return g.getEmail(); }); } catch (e) { return []; } })()};
+}
+
+/* Book one QC on the QC & Showroom repairs calendar with the tech as a quiet
+ * guest (as Approve does). req: {serial, tech, date 'yyyy-MM-dd', start/end
+ * 'HH:mm' Denver, title, note?, dryrun?, force?}. Refused when a QC for that
+ * serial is already on the QC calendar a week either side (force overrides). */
+function bookQc_(req) {
+  var tz = 'America/Denver';
+  var serial = String(req.serial || '').trim(), date = String(req.date || '').trim();
+  var st = String(req.start || '').trim(), en = String(req.end || '').trim(), title = String(req.title || '').trim();
+  if (!serial || !title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(st) || !/^\d{2}:\d{2}$/.test(en))
+    return {error: 'serial, title, date (yyyy-MM-dd), start and end (HH:mm) required'};
+  if (title.indexOf(serial) < 0) return {error: 'the title must carry the serial (the duplicate checks read it)'};
+  var map = techCalMap_(), techName = String(req.tech || '').trim().toLowerCase();
+  var calId = map[techName] || '';
+  if (!calId) Object.keys(map).forEach(function (k) { if (!calId && k.split(/\s+/)[0] === techName.split(/\s+/)[0]) calId = map[k]; });
+  if (!calId) return {error: 'no calendar on the Tech Calendars tab for ' + req.tech};
+  var qc = calById_(SERVICE_CAL);
+  if (!qc) return {error: 'the QC calendar is not shared with the bridge account'};
+  var s = new Date(date + 'T' + st + ':00'), e = new Date(date + 'T' + en + ':00');
+  if (!(e > s)) return {error: 'end must be after start'};
+  var w0 = new Date(s); w0.setDate(w0.getDate() - 7); var w1 = new Date(s); w1.setDate(w1.getDate() + 7);
+  var dup = qc.getEvents(w0, w1).filter(function (ev) {
+    var t = String(ev.getTitle() || '');
+    return !ev.isAllDayEvent() && /\bqc\b/i.test(t) && qcSerialToks_(t).indexOf(serial.toUpperCase()) >= 0;
+  })[0];
+  if (dup && !req.force) return {error: 'a QC for ' + serial + ' is already on the QC calendar: ' + dup.getTitle() + ' · ' + Utilities.formatDate(dup.getStartTime(), tz, 'EEE M/d h:mm a')};
+  var out = {ok: true, dryrun: !!req.dryrun, title: title, tech: req.tech,
+             when: Utilities.formatDate(s, tz, 'EEE M/d h:mm a') + '–' + Utilities.formatDate(e, tz, 'h:mm a')};
+  if (req.dryrun) return out;
+  var opts = {guests: calId, sendInvites: false, description: (req.note ? String(req.note).slice(0, 500) + '\n' : '') + 'Booked from the Store Map (' + (req.by || 'Mark') + ')'};
+  qc.createEvent(title, s, e, opts);
+  return out;
 }
 
 /* Delete one Service appointment on the QC & Showroom repairs calendar.
