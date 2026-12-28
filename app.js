@@ -5071,9 +5071,15 @@ async function fetchClock(fresh) {
       // (Jacob 9/8, request 090826mower12 — same failure Jake saw)
       try { renderClockChip(); } catch (eR) { console.warn('clock chip render', eR); }
       try { renderDock(); } catch (eR) { console.warn('dock render', eR); }
-      try { if (S.view === 'map') renderMap(); } catch (eR) { console.warn('map render', eR); }   // move the 🟩 spot outline
+      moveClockRing();
     }
   } catch (e) { /* offline — keep last */ }
+}
+// redraw the map so the 🟩 outline sits on the piano now clocked — after a punch
+// too (Mark 12/28: a switch left it on the old piano until something else redrew
+// the map). Drawn from any view, so it is right when they come back to the map.
+function moveClockRing() {
+  try { if (S.map && S.data) renderMap(); } catch (eR) { console.warn('map render', eR); }
 }
 /* Confirmation popup before any piano clock change (Brigham 8/27) — a DOM
  * modal (not confirm()) so Google-translate renders it for ES mode. */
@@ -5313,6 +5319,7 @@ async function punchCore(action, p, phase, source, endAt, ackNote) {
       // must not turn into "may not have recorded" (Jake 9/9, every clock-in)
       try { renderClockChip(); } catch (eR) { console.warn('clock chip render', eR); }
       try { renderDock(); } catch (eR) { console.warn('dock render', eR); }
+      moveClockRing();
     }
     return j || {error: 'no reply from the bridge'};
   } catch (e) {
@@ -5341,6 +5348,7 @@ async function punchVerify(action, p, phase, fallbackMsg) {
           CLOCK.open = {tech: clockName(), serial: p.serial, phase: hit.phase || phase, start: hit.start};
           CLOCK.nudged = false; CLOCK.lastAct = Date.now();
           try { renderClockChip(); renderDock(); } catch (eR) { console.warn('dock render', eR); }
+          moveClockRing();
           setTimeout(() => fetchClock(true), 4000);
           return {ok: true, open: CLOCK.open, verified: 'from the Time Log'};
         }
@@ -5349,6 +5357,7 @@ async function punchVerify(action, p, phase, fallbackMsg) {
         if (!stillOpen) {
           CLOCK.open = null; CLOCK.lastAct = Date.now();
           try { renderClockChip(); renderDock(); } catch (eR) { console.warn('dock render', eR); }
+          moveClockRing();
           setTimeout(() => fetchClock(true), 4000);
           return {ok: true, verified: 'from the Time Log'};
         }
