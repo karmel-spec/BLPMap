@@ -1230,7 +1230,7 @@ function openQueueSheet(key) {
   ov.className = 'dsheetov';
   const paint = () => {
     const items = queueItems(key);
-    ov.innerHTML = `<div class="dsheet" style="max-height:80vh;overflow:auto"><button class="dsx">✕</button>
+    ov.innerHTML = `<div class="dsheet" style="max-height:80dvh;overflow:auto"><button class="dsx">✕</button>
       <h3>${def.title}</h3>
       <div class="dssub">${items.length} ${def.unit}${items.length === 1 ? '' : 's'} · ${def.sub} · tap one to open its card${canEdit ? ' · drag ⠿ to reorder' : ''}</div>
       ${key === 'tuning' ? '<div class="qtools"><button class="qtcopen" type="button">🎵 Open the Tuning Check worksheet</button></div>' : ''}
@@ -5873,7 +5873,7 @@ async function openWorkChecklist(serial, phase) {
       // Curtis 9/17 (request 091726biggs04): re-rendering reset the sheet to the top on every tap — keep the scroll position
       const _ps = ov.querySelector('.dsheet'); const _keep = _ps ? _ps.scrollTop : 0;
       const doneN = work.filter(it => st.done.has(it.i) || st.skips.has(it.i)).length;
-      ov.innerHTML = `<div class="dsheet" style="max-height:82vh;overflow:auto"><button class="dsx">✕</button>
+      ov.innerHTML = `<div class="dsheet" style="max-height:82dvh;overflow:auto"><button class="dsx">✕</button>
         <h3>📋 ${esc(phase)} — ${esc(p.summary || '#' + serial)}</h3>
         <div class="dssub">${doneN}/${work.length} steps · shared with the whole team · from the Restoration Handbook</div>
         ${st.offline ? `<div class="phmsg err" style="margin:4px 0">\u26a0 The checklist database is down \u2014 your ticks, skips and notes are saved on this phone and sync by themselves when it\u2019s back. Ticks made on other devices won\u2019t show until then.</div>`
@@ -6077,7 +6077,7 @@ async function openWorkChecklist(serial, phase) {
           return m ? {src: 'https://www.youtube-nocookie.com/embed/' + m[1] + '?start=' + (+m[2]), title: m[3]} : null;
         })
         .filter(Boolean);
-      ov.innerHTML = `<div class="dsheet" style="min-height:70vh;max-height:88vh;overflow:auto;display:flex;flex-direction:column"><button class="dsx">✕</button>
+      ov.innerHTML = `<div class="dsheet" style="min-height:70dvh;max-height:88dvh;overflow:auto;display:flex;flex-direction:column"><button class="dsx">✕</button>
         <h3>🎓 ${trainPhaseName(phase)} — ${esc(p.summary || '#' + serial)}</h3>
         <div class="dssub">Step ${idx + 1} of ${work.length} · training mode · from the Restoration Handbook, word for word</div>
         <div style="display:flex;gap:4px;margin:8px 0">${work.map((w, j) =>
@@ -6374,7 +6374,7 @@ async function openQcRail(id) {
       && extraKeys.every(k => v[k] && v[k].verdict === 'pass');
     const anyFail = shown.some(it => v[it.text] && v[it.text].verdict === 'fail');
     const settled = live.status !== 'pending';
-    ov.innerHTML = `<div class="dsheet" style="max-height:86vh;overflow:auto"><button class="dsx">✕</button>
+    ov.innerHTML = `<div class="dsheet" style="max-height:86dvh;overflow:auto"><button class="dsx">✕</button>
       <h3>🔍 Mini-QC — ${esc(q.phase)}</h3>
       <div class="dssub">${esc(q.piano || 'Piano')} · <b>#${esc(q.serial)}</b>${p && p.location ? ` · spot ${esc(p.location)}` : ''} · requested by ${esc((q.requested_by || '').split(' ')[0])}
         ${settled ? ` · <b style="color:${live.status === 'passed' ? '#2f7d4f' : '#9e2020'}">${live.status.toUpperCase()}</b>` : ''}</div>
