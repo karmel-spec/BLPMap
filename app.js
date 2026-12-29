@@ -13846,14 +13846,16 @@ function adjOpenPunchFor(name) {
  * any overlap for the same person is shown to whoever is adding, who can still
  * add it on purpose. Day clock: the person's day punches. Piano clock: their
  * piano sessions on any piano — nobody works two pianos at once. An open punch
- * runs until now. */
+ * runs until now. Under a minute is back-to-back, not a duplicate (Mark 12/29:
+ * a session ended 6:37:05 PM and the next, typed as 6:37, was flagged) — same
+ * rule in the bridge's overlapPunchRows_. */
 function adjOverlapsFor(clock, name, startIso, endIso) {
   const k = adjNameKey(name), now = Date.now();
   const s = new Date(startIso).getTime(), e = endIso ? new Date(endIso).getTime() : now;
   return unvoided(clock === 'pay' ? S.payRows : S.tlRows).filter(r => {
     if (!r.start || adjNameKey(techName(r.tech)) !== k) return false;
     const rs = new Date(r.start).getTime(), re = r.end ? new Date(r.end).getTime() : now;
-    return rs < e && s < re;
+    return Math.min(e, re) - Math.max(s, rs) >= 60000;
   });
 }
 function adjOverlapText(clock, name, rows) {

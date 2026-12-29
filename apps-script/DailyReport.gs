@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-26.6';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-29.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -6546,7 +6546,9 @@ function dupPunchRow_(sh, width, ix, tech, startIso, endIso, serial) {
 /* Sessions of this person that overlap [start, end) — an open one runs until
  * now (Mark 10/29: Josh's 10/27 evening was on the day clock twice, his own
  * 3:49–7:31 PM and a hand-added 4:00–7:35 PM). The add is held back with the
- * list unless the person adding says both are real (overlapOk). */
+ * list unless the person adding says both are real (overlapOk). Under a minute
+ * is back-to-back, not a duplicate (Mark 12/29: a session ended 6:37:05 PM and
+ * the next, typed as 6:37, was held) — same rule in app.js adjOverlapsFor. */
 function overlapPunchRows_(sh, width, ix, tech, start, end) {
   var out = [];
   try {
@@ -6561,7 +6563,7 @@ function overlapPunchRows_(sh, width, ix, tech, start, end) {
       var rs = new Date(vals[i][ix.start]).getTime();
       if (isNaN(rs)) continue;
       var re = vals[i][ix.end] ? new Date(vals[i][ix.end]).getTime() : now;
-      if (!(rs < e && s < re)) continue;
+      if (Math.min(e, re) - Math.max(s, rs) < 60000) continue;
       out.push({row: from + i, start: new Date(rs).toISOString(),
                 end: vals[i][ix.end] ? new Date(re).toISOString() : '',
                 serial: ix.serial != null ? String(vals[i][ix.serial] || '') : '',
