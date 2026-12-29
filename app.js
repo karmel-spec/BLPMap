@@ -21276,9 +21276,18 @@ function daySugFromCal(events, tl) {
 }
 /* the last piano this person was actually clocked into (not management,
  * outside projects, keytops, maintenance or tidying) */
+/* one-day work (Mark 12/29, Korban only): his tunings, QCs and buffing are done
+ * the day they are clocked, so an earlier day's is not offered again — switching
+ * on 12/29 still offered 12/28's Hailun 277589 tuning. Same-day work still shows. */
+const ONE_DAY_TECHS = ['korban'];
+function daySugOneDayDone(r) {
+  const first = String(clockName() || '').trim().split(/\s+/)[0].toLowerCase();
+  return ONE_DAY_TECHS.includes(first) && /tuning|\bqc\b|^buffing/i.test(r.phase || '')
+    && denverDay(r.start) !== denverDay(new Date().toISOString());
+}
 function daySugLast(tl, calOpts) {
   const rows = (tl || []).filter(r => r.serial && !DAYSUG_NOT_PIANO.includes(String(r.serial).toUpperCase())
-    && r.phase && !/^training/i.test(r.phase)
+    && r.phase && !/^training/i.test(r.phase) && !daySugOneDayDone(r)
     && Date.now() - new Date(r.start).getTime() < 21 * 86400000)
     .sort((a, b) => new Date(b.start) - new Date(a.start));
   for (const r of rows) {
