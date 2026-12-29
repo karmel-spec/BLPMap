@@ -6771,6 +6771,7 @@ function punchSlow(el, dir) {
 const PUNCH_TRY = {n: 0};
 function punchOutcome(j) {
   if (!j) return 'failed: no reply';
+  if (j.waiting) return 'no answer — saved on the phone, still trying';
   if (j.ok) return j.verified ? 'ok (reply lost, confirmed from the sheet)' : j.already ? 'already clocked in' : 'ok';
   if (j.error === 'geofence') return 'refused: ' + (j.awayMiles != null ? j.awayMiles + ' mi from store' : 'location');
   return 'failed: ' + String(j.error || 'unknown').slice(0, 110);
@@ -6851,7 +6852,11 @@ async function punch(action, p, phase, source, endAt, ackNote) {
   const t0 = Date.now(); PUNCH_TRY.n = 0;
   const T = PT = punchTimes();
   let j;
-  try { j = await punchCore(action, p, phase, source, endAt, ackNote); return j; }
+  try {
+    j = await punchCore(action, p, phase, source, endAt, ackNote);
+    if (action === 'clockin' && j && j.ok) dayOutDrop();   // back on a piano: a clock-out still waiting to send no longer applies
+    return j;
+  }
   finally { punchLog('piano', action, t0, j, source || 'card', T); PUNCH_TRY.n = outer; PT = outerT; }
 }
 /* Did a day punch land although the phone got no reply? (Alex 11/10,
@@ -6869,13 +6874,116 @@ async function dayPunchLanded(action, since) {
     const open = mine.filter(x => !x.end).sort((a, b) => new Date(b.start) - new Date(a.start))[0];
     return open && new Date(open.start) >= since - 120000 ? {ok: true, open: {tech: open.tech, start: open.start}, verified: true} : null;
   }
-  const closed = mine.find(x => x.end && new Date(x.end) >= since - 120000);
-  return closed && !mine.some(x => !x.end) ? {ok: true, closed: true, verified: true} : null;
+  // the day the tap belongs to: started before it, ended at or after it
+  const closed = mine.find(x => x.end && new Date(x.end) >= since - 120000 && new Date(x.start) <= since);
+  return closed ? {ok: true, closed: {start: closed.start, end: closed.end}, verified: true} : null;
 }
+/* A day clock-out that got no answer (Mark 12/29). His phone lost its connection
+ * at the door on 12/8, 12/16, 12/17 and 12/28; on 12/28 payroll HAD the 2:17 PM
+ * clock-out while the app said it did not record. Now the tap is kept on this
+ * phone and checked every few seconds: confirmed from the payroll sheet, or sent
+ * again with the time it was first tapped. It survives closing the app, never
+ * sends on a later day, and stops when the person clocks in again or cancels. */
+const DAYOUT = {busy: false, timer: null, say: null};
+const DAYOUT_EVERY = 8000;
+function dayOutWait() {
+  try {
+    const w = JSON.parse(lsGet('blpDayOutWait') || 'null');
+    return w && w.tap && w.name === clockName().toLowerCase() ? w : null;
+  } catch (e) { return null; }
+}
+function dayOutDrop() {
+  if (!dayOutWait()) return;
+  lsSet('blpDayOutWait', ''); clearTimeout(DAYOUT.timer); DAYOUT.say = null; dayOutDraw();
+}
+function dayOutTime(iso) { return fmtT(new Date(iso).toISOString()); }
+function dayOutDraw() {
+  try { renderDayClockNav(); } catch (e) {}
+  try { if (S.view === 'dash') renderDash(); } catch (e) {}
+}
+// the line under the day-clock button, in the ☰ menu and on the dashboard
+function dayOutLine(el, base) {
+  if (!el) return;
+  const w = dayOutWait();
+  if (w) {
+    el.className = base + ' err';
+    el.innerHTML = tr(`⏳ No answer yet. Your <b>${dayOutTime(w.tap)}</b> clock-out is saved on this phone and it keeps trying. Leave this open, or open it again when you have a connection.`,
+      `⏳ Sin respuesta todavía. Tu salida de las <b>${dayOutTime(w.tap)}</b> está guardada en este teléfono y sigue intentando. Deja esto abierto, o ábrelo otra vez cuando tengas conexión.`)
+      + ` <a href="#" class="dowait-x">${tr('Cancel, I\'m still working', 'Cancelar, sigo trabajando')}</a>`;
+    el.querySelector('.dowait-x').onclick = ev => { ev.preventDefault(); dayOutDrop(); fetchPayroll(true); };
+  } else if (DAYOUT.say && DAYOUT.sayDay === payDayKey()) {
+    el.className = base + (DAYOUT.say.ok ? ' ok' : ' err');
+    el.textContent = DAYOUT.say.text;
+  }
+}
+function dayOutFinish(w, end, err) {
+  lsSet('blpDayOutWait', ''); clearTimeout(DAYOUT.timer);
+  DAYOUT.sayDay = payDayKey();
+  if (err) DAYOUT.say = {ok: false, text: err};
+  else {
+    // closed by someone or something else (the 6 PM stamp) at another time: say so
+    const off = end && Math.abs(new Date(end) - w.tap) > 5 * 60000;
+    DAYOUT.say = off
+      ? {ok: false, text: tr(`Payroll shows you out at ${dayOutTime(end)}, but you tapped at ${dayOutTime(w.tap)}. Send a time fix if that is wrong.`,
+          `La nómina muestra tu salida a las ${dayOutTime(end)}, pero tocaste a las ${dayOutTime(w.tap)}. Pide una corrección si está mal.`)}
+      : {ok: true, text: tr('✓ clocked out ', '✓ salida ') + dayOutTime(end || w.tap) + tr(' — confirmed on the payroll sheet', ' — confirmada en la hoja de nómina')};
+    if (PAY.open && new Date(PAY.open.start) <= w.tap) { PAY.open = null; PAY.cached = true; paySave(); }
+    if (CLOCK.open && !(new Date(CLOCK.open.start) > w.tap)) {
+      CLOCK.open = null; CLOCK.nudged = false;
+      try { renderClockChip(); } catch (e) {}
+      try { renderDock(); } catch (e) {}
+    }
+  }
+  punchLog('day', 'dayout', w.tap, err ? {error: err} : {ok: true, verified: true}, 'waited', null);
+  dayOutDraw(); fetchPayroll(true);
+}
+async function dayOutTick() {
+  clearTimeout(DAYOUT.timer);
+  const w = dayOutWait();
+  if (!w || DAYOUT.busy) return;
+  DAYOUT.busy = true;
+  try {
+    const landed = await dayPunchLanded('dayout', w.tap).catch(() => undefined);   // undefined = could not look
+    if (!dayOutWait()) return;   // cancelled meanwhile
+    if (landed) return dayOutFinish(w, landed.closed.end);
+    if (w.day !== payDayKey()) {
+      if (landed === null) dayOutFinish(w, null, tr(`Your ${dayOutTime(w.tap)} clock-out from last time never reached payroll. Send a time fix for that day.`,
+        `Tu salida de las ${dayOutTime(w.tap)} de la última vez no llegó a la nómina. Pide una corrección para ese día.`));
+      return;
+    }
+    const {pin, ok} = writeAuth();
+    if (!ok) return;
+    const r = await fetchT(BRIDGE_URL, {method: 'POST', redirect: 'follow', headers: {'content-type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify({pin, action: 'dayout', source: 'dash', geo: w.geo, agoMs: Date.now() - w.tap, ...authFields()})}, 25000);
+    const j = await r.json();
+    if (!dayOutWait()) return;
+    if (j && j.ok && !j.service) {
+      // nothing left open: an earlier try had landed — read the time it recorded
+      const end = j.closed ? j.closed.end : await dayPunchLanded('dayout', w.tap).then(x => x && x.closed.end, () => null);
+      return dayOutFinish(w, end);
+    }
+    if (j && j.keptWorking) return dayOutFinish(w, null, tr(`Your ${dayOutTime(w.tap)} clock-out was dropped: you clocked into a piano after it. Clock out again when you leave.`,
+      `Tu salida de las ${dayOutTime(w.tap)} se descartó: entraste a un piano después. Marca la salida otra vez al irte.`));
+    if (j && j.error === 'geofence') return dayOutFinish(w, null, tr(`You were ${j.awayMiles} mi from the shop when you tapped, so the clock-out was refused. Send a time fix.`,
+      `Estabas a ${j.awayMiles} mi de la tienda al tocar, así que la salida fue rechazada. Pide una corrección.`));
+  } catch (e) { /* still no connection — the next round tries again */ }
+  finally {
+    DAYOUT.busy = false;
+    if (dayOutWait()) DAYOUT.timer = setTimeout(dayOutTick, DAYOUT_EVERY);
+  }
+}
+setTimeout(() => { if (dayOutWait()) { dayOutDraw(); dayOutTick(); } }, 4000);   // left waiting when the app was closed
+window.addEventListener('online', () => dayOutTick());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) dayOutTick(); });
 async function dayPunchCore(action) {
   const tDay = Date.now();
   const {pin, ok} = writeAuth();
   if (!ok) return {error: 'Sign in first — payroll hours are logged under your name.'};
+  if (action === 'dayout' && dayOutWait()) {   // tapped again while the first tap is still trying
+    await dayOutTick();
+    return {waiting: true};
+  }
+  DAYOUT.say = null;
   const tGeo = Date.now();
   const geo = await punchGeo();
   if (PT) PT.loc = Date.now() - tGeo;
@@ -6917,13 +7025,20 @@ async function dayPunchCore(action) {
             : (!PAY.open ? {ok: true, closed: true, verified: true} : null));
         }, () => fin(null));
       });
+      if (!j && action === 'dayout') break;   // the saved clock-out takes over from here
       if (!j && a < 2) await new Promise(res => setTimeout(res, 1000));
     }
   }
-  if (!j) return {error: tr('The Google bridge did not answer within a minute (' + lastErr + ') — the punch did NOT record. Tap once more.',
-    'Google no respondió en un minuto (' + lastErr + ') — la marcación NO se registró. Toca una vez más.')};
+  if (!j && action === 'dayout') {
+    lsSet('blpDayOutWait', JSON.stringify({name: me, day: payDayKey(), tap: tDay, geo}));
+    DAYOUT.timer = setTimeout(dayOutTick, 3000);
+    return {waiting: true};
+  }
+  if (!j) return {error: tr('No answer from Google (' + lastErr + '), so this could not be confirmed. It may have gone through. Tap once more: it will not clock you in twice.',
+    'Sin respuesta de Google (' + lastErr + '), así que no se pudo confirmar. Puede que sí se haya registrado. Toca una vez más: no te registrará dos veces.')};
   try {
     if (j.ok) {
+      if (action === 'dayin') dayOutDrop();
       punchStat(action, Date.now() - tDay, j.ms);
       PAY.open = action === 'dayin'
         ? (j.open || {tech: clockName(), start: new Date().toISOString()}) : null;
@@ -17614,6 +17729,7 @@ function renderDash() {
   const cfx = body.querySelector('.cfixlink');
   if (cfx) cfx.onclick = e => { e.preventDefault(); clockFixModal(); };
   const pb = body.querySelector('.paybtn');
+  if (pb) dayOutLine(body.querySelector('.paymsg'), 'paymsg');
   if (pb) pb.onclick = async () => {
     const dirPeek = pb.classList.contains('payin') ? 'in' : 'out';
     // movers verify today's calendar against the map before clocking out
@@ -17627,6 +17743,7 @@ function renderDash() {
     const sug = dir === 'in' ? daySugPrep() : null;   // calendar + last piano load while the punch is in flight (Mark 11/19)
     const j = await dayPunch(dir === 'in' ? 'dayin' : 'dayout');
     clearTimeout(slow);
+    if (j && j.waiting) { dayOutDraw(); return; }
     if (j && j.error === 'geofence') {
       // outside the fence with a confident GPS fix: the punch was refused —
       // offer the manager time-adjustment path instead (Brigham 8/26)
@@ -21548,6 +21665,7 @@ function renderDayClockNav() {
          <div class="dcn-sub">${PAY.today.length ? tr('clocked out — ', 'salida registrada — ') + fmtHM(payMins()) + tr(' today', ' hoy') : tr('not clocked in for the day yet', 'todavía sin entrada hoy')}</div>`;
   if (known && !(PAY.at > 0)) box.insertAdjacentHTML('beforeend', `<div class="dcn-sub dim">${tr('double-checking with Google…', 'confirmando con Google…')}</div>`);
   box.insertAdjacentHTML('beforeend', '<div class="dcn-msg"></div>');
+  dayOutLine(box.querySelector('.dcn-msg'), 'dcn-msg');
   const pb = box.querySelector('.dcn-btn:not([disabled])');
   if (!pb) return;
   pb.onclick = async () => {
@@ -21589,11 +21707,12 @@ function renderDayClockNav() {
         clockFixModal(`Tried to clock ${dir} at ` + new Date().toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) + ` from ${j.awayMiles} mi away (geofence) — correct time entered above.`); };
       return;
     }
+    if (j && j.waiting) { dayOutDraw(); return; }
     if (j && j.error) { renderDayClockNav(); const m3 = box.querySelector('.dcn-msg'); m3.className = 'dcn-msg err'; m3.textContent = j.error; return; }
     if (j && j.ok) {
       renderDayClockNav();
       const m4 = box.querySelector('.dcn-msg'); m4.className = 'dcn-msg ok';
-      m4.textContent = (dir === 'in' ? tr('✓ clocked in ', '✓ entrada ') : tr('✓ clocked out ', '✓ salida ')) + new Date().toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) + (j.verified ? tr(' — confirmed on the payroll sheet', ' — confirmada en la hoja de nómina') : '');
+      m4.textContent = (dir === 'in' ? tr('✓ clocked in ', '✓ entrada ') : tr('✓ clocked out ', '✓ salida ')) + (dir === 'out' && j.closed && j.closed.end ? new Date(j.closed.end) : new Date()).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}) + (j.verified ? tr(' — confirmed on the payroll sheet', ' — confirmada en la hoja de nómina') : '');
       if (S.view === 'dash') renderDash();
       if (dir === 'in') { daySugShow(sug); keytopMorning(); }
       return;

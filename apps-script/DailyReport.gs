@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-29.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-29.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -6217,9 +6217,23 @@ function dayOut_(req) {
     var sh = payrollSheet_();
     var open = openPayRow_(sh, tech);
     if (!open) return {ok: true, closed: null, note: 'no open day'};
+    // a clock-out the phone could not deliver at first (Mark 12/29: his phone lost
+    // its connection four times at the door) arrives late, with how long ago it was
+    // tapped (agoMs, so a wrong phone clock does not matter). It ends the day at the
+    // tap, and never touches a day or piano session that started after it.
+    var ago = Number(req.agoMs) || 0, tapped = null;
+    if (ago > 12 * 3600000) return {error: 'too old', tooOld: true};
+    if (ago > 5000) {
+      tapped = new Date(Date.now() - ago);
+      if (new Date(open.v[2]) >= tapped) return {ok: true, closed: null, note: 'clocked in again after that tap'};
+      var psNow = openSessionRow_(timeLogSheet_(), tech);
+      if (psNow && new Date(psNow.v[4]).getTime() > tapped.getTime() + 60000) return {error: 'kept working', keptWorking: true};
+      req.endAt = tapped.toISOString();
+    }
     var awayOut = geoAwayMiles_(req);
     if (awayOut) return {error: 'geofence', awayMiles: Math.round(awayOut * 10) / 10};
     var gn = geoNote_(req, 'out');
+    if (ago > 60000) gn = (gn ? gn + ' · ' : '') + 'clock-out arrived ' + Math.round(ago / 60000) + ' min after the tap (no connection)';
     var oldNote = String(sh.getRange(open.row, 7).getValue() || '');
     var out = closePayRow_(sh, open, req.endAt,
       gn ? (oldNote ? oldNote + ' · ' : '') + gn : '');
