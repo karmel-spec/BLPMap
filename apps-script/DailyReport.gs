@@ -54,7 +54,7 @@ function secretsState_() {
   return BRIDGE_SECRET ? 'ok' : 'ok (BRIDGE_SECRET unset — optional)';
 }
 var BRIDGE_SECRET = secret_('BRIDGE_SECRET');
-var BRIDGE_REV = '2026-12-29.2';   // bump with every change — the ping reports it so a paste-deploy can be verified
+var BRIDGE_REV = '2026-12-30.1';   // bump with every change — the ping reports it so a paste-deploy can be verified
 var TEAM_PIN = secret_('TEAM_PIN');
 var PHOTOS_ROOT_ID = '1KB-L5dzcGSAC5Q2y40JQorkaxXfY3AiJ';  // per-piano photo folders live under here
 var PHOTO_LOG_TAB = 'PHOTO LOG';           // per-upload record (feeds client-update drafts)
@@ -8449,6 +8449,12 @@ function saveProposal_(req) {
     saleRes = saleItemsOnSave_(parsed, prevPlan, sameWeek && !botSaver);   // a bot re-draft never closes one
     if (saleRes.added) plan = JSON.stringify(parsed);
   } catch (eSale) { saleRes = {error: String(eSale).slice(0, 120)}; }
+  // 🔧 service notes from the Showroom Tuning Check (Mark 12/30) — same list, same rules
+  var svcRes = null;
+  try {
+    svcRes = serviceItemsOnSave_(parsed, prevPlan, sameWeek && !botSaver);
+    if (svcRes.added || svcRes.updated) plan = JSON.stringify(parsed);
+  } catch (eSvc) { svcRes = {error: String(eSvc).slice(0, 120)}; }
   var savedBy = String((req.user && req.user.name) || req.by || '').slice(0, 80);
   // aiRevised (Walter 9/18): the Planner-notes flow saves under the NAME of the
   // human who clicked apply — correct, since they asked for it and it may
@@ -8487,7 +8493,7 @@ function saveProposal_(req) {
   try { proposalHistoryPush_(sh, curMeta, savedBy); } catch (eH) {}
   sh.clearContents();
   sh.getRange(1, 1, rows.length, 1).setValues(rows);
-  return {ok: true, week: meta.week, saleItems: saleRes};
+  return {ok: true, week: meta.week, saleItems: saleRes, serviceItems: svcRes};
 }
 // saver names that count as automation for the overwrite guard
 var PROPOSAL_BOT_RE = /claude|cloud|scheduler|routine|automation|bot\b|draft/i;
@@ -8954,6 +8960,80 @@ function saleItemsOnSave_(parsed, prevPlan, sameWeek) {
   });
   if (added) parsed.bottlenecks = bns;
   return {added: added, acked: newAck};
+}
+
+/* 🔧 Showroom service notes (Mark 12/30): a note typed on the Showroom Tuning
+ * Check ("F6 sticks", "middle pedal needs regulating") sat on that sheet and
+ * nobody was asked to fix it. Every plan save — the Friday draft included —
+ * puts each one under Manager Clarification so Mark can assign someone. An item
+ * closes when a person answers or dismisses it, and comes back only if the note
+ * changes. Skipped pianos are left out: that note is the reason for the skip. */
+var SERVICE_ACK_PROP = 'serviceItemAcks';
+var SERVICE_ITEM_RE = /^🔧 Showroom service — /;
+function serviceNoteKey_(note) { return String(note || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 120); }
+function serviceItemKey_(b) {
+  if (!Array.isArray(b) || !SERVICE_ITEM_RE.test(String(b[0] || ''))) return '';
+  var m = /“([\s\S]*)”/.exec(String(b[1] || ''));
+  return String(b[0]) + '|' + serviceNoteKey_(m ? m[1] : '');
+}
+// the notes still in force: 30 days, like the sheet itself
+function serviceNotes_() {
+  var K = 'sb_publishable_MamcjSX0CHTdYlpKDWSkmQ_-nbuQ1z-';
+  var r = UrlFetchApp.fetch('https://ismacawxfvvllfinibbf.supabase.co/rest/v1/tuning_check?select=serial,mark,note,marked_by,marked_at&note=neq.&order=marked_at.asc',
+    {headers: {apikey: K, Authorization: 'Bearer ' + K}, muteHttpExceptions: true});
+  if (r.getResponseCode() !== 200) throw new Error('tuning_check ' + r.getResponseCode());
+  var since = Date.now() - 30 * 86400000;
+  return JSON.parse(r.getContentText()).filter(function (m) {
+    var n = String(m.note || '').trim();
+    // "Everything is good on this piano" is not a job
+    if (/^(everything|all)\b.{0,20}\b(good|fine|great|ok|okay)\b/i.test(n) && !/\b(but|except|other than|needs?)\b/i.test(n)) return false;
+    return m.mark !== 'skip' && n.length >= 3 && Date.parse(m.marked_at) >= since;
+  });
+}
+function serviceItemsOnSave_(parsed, prevPlan, sameWeek) {
+  var props = PropertiesService.getScriptProperties();
+  var acks = {}, dirty = false;
+  try { acks = JSON.parse(props.getProperty(SERVICE_ACK_PROP) || '{}'); } catch (e) { acks = {}; }
+  Object.keys(acks).forEach(function (k) {   // an old answer never hides a note from a later walk
+    if (!(Date.parse(acks[k]) > Date.now() - 45 * 86400000)) { delete acks[k]; dirty = true; }
+  });
+  var bns = Array.isArray(parsed.bottlenecks) ? parsed.bottlenecks : [];
+  var titles = {};
+  bns.forEach(function (b) { if (serviceItemKey_(b)) titles[String(b[0])] = b; });
+  // answered = it was in this week's saved plan and a person's save left it out
+  var acked = 0;
+  if (sameWeek && prevPlan && Array.isArray(prevPlan.bottlenecks)) {
+    prevPlan.bottlenecks.forEach(function (b) {
+      var k = serviceItemKey_(b);
+      if (k && !titles[String(b[0])] && !acks[k]) { acks[k] = new Date().toISOString(); acked++; dirty = true; }
+    });
+  }
+  if (dirty) props.setProperty(SERVICE_ACK_PROP, JSON.stringify(acks));
+  var notes = serviceNotes_(), added = 0, updated = 0;
+  if (!notes.length) return {added: 0, updated: 0, acked: acked};
+  var live = {};
+  (JSON.parse(UrlFetchApp.fetch(APP_URL + '/api/data').getContentText()).pianos || []).forEach(function (p) {
+    if (p.active && p.serial) live[String(p.serial).trim().toUpperCase()] = p;
+  });
+  notes.forEach(function (m) {
+    var p = live[String(m.serial).trim().toUpperCase()];
+    if (!p) return;   // gone from the store since the walk
+    var title = '🔧 Showroom service — ' + (String(p.make || '').trim() || 'Piano') + ' ' + p.serial;
+    var body = (String(m.marked_by || '').split(' ')[0] || 'Tuning check') + ', '
+      + Utilities.formatDate(new Date(m.marked_at), 'America/Denver', 'M/d') + (p.location ? ', spot ' + p.location : '')
+      + ': “' + String(m.note).replace(/\s+/g, ' ').trim() + '”'
+      + (m.mark === 'tune' ? '\nIt is also waiting for a tuning, so plan this first.' : '')
+      + '\nWho should do it, and when?';
+    if (acks[title + '|' + serviceNoteKey_(m.note)]) return;
+    if (titles[title]) {
+      if (serviceItemKey_(titles[title]) !== title + '|' + serviceNoteKey_(m.note)) { titles[title][1] = body; updated++; }
+      return;
+    }
+    bns.push([title, body]);
+    added++;
+  });
+  if (added) parsed.bottlenecks = bns;
+  return {added: added, updated: updated, acked: acked};
 }
 
 function saleNotesClean_(scope) {
