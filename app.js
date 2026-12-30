@@ -5429,9 +5429,37 @@ const PHASEQC_URL = 'https://blpsalesapp.netlify.app/.netlify/functions/phase-qc
 /* ========= 🔍 MINI-QC QUEUE (Brigham 9/17) =========
  * Every mini-QC a tech has requested that nobody has passed or failed yet.
  * Feeds the report, the legend list and the pulsing yellow glow on the map. */
-const QCQ = {rows: null, at: 0, pending: new Set(), rework: new Set()};
+const QCQ = {rows: null, at: 0, pending: new Set(), rework: new Set(), fix: new Map()};
 // the piano's CURRENT phase has a failed mini-QC waiting to be fixed
 const reworkOpen = p => !!p && QCQ.rework.has(String(p.serial || '') + '|' + String(p.phase || ''));
+/* 🔁 What needs fixing (Mark 12/30: a tech had to open the task board to see
+ * what failed). Shown at the top of the piano card, in the Switch box and on the
+ * checklist's re-submit step, until the mini-QC is requested again. Notes the
+ * inspector left on items that PASSED show too, under "Also check". */
+function reworkBoxHTML(serial, phase) {
+  const q = QCQ.fix.get(String(serial || '') + '|' + String(phase || ''));
+  if (!q) return '';
+  const v = q.verdicts || {}, items = Object.entries(v).filter(([k, x]) => k[0] !== '_' && x);
+  const fails = items.filter(([, x]) => x.verdict === 'fail');
+  const also = items.filter(([, x]) => x.verdict === 'pass' && String(x.note || '').trim());
+  const line = (mark, k, x) => {
+    const note = String(x.note || '').trim();
+    return `<div class="rwfix-i"><span>${mark}</span><div>${esc(note || k)}${note ? `<small>${esc(k)}</small>` : ''}</div></div>`;
+  };
+  const gen = String((v._note && v._note.note) || '').trim();
+  const when = q.updated ? new Date(q.updated).toLocaleDateString('en-US', {timeZone: 'America/Denver', month: 'numeric', day: 'numeric'}) : '';
+  const by = [String(q.manager || '').split(' ')[0], when].filter(Boolean).join(', ');
+  return `<div class="rwfix"><b class="rwfix-h">🔁 ${tr('Needs rework', 'Necesita corrección')}: ${esc(q.phase)}${by ? ` <small>(${esc(by)})</small>` : ''}</b>
+    ${fails.map(([k, x]) => line('✗', k, x)).join('')}
+    ${also.length ? `<div class="rwfix-s">📝 ${tr('Also check', 'También revisa')}</div>${also.map(([k, x]) => line('•', k, x)).join('')}` : ''}
+    ${gen ? `<div class="rwfix-s">💬 ${tr('Note', 'Nota')}</div><div class="rwfix-i"><div>${esc(gen)}</div></div>` : ''}
+    <div class="rwfix-f">${tr('Once it’s ready, re-submit the mini-QC', 'Cuando esté listo, vuelve a enviar el mini-QC')}</div></div>`;
+}
+// a card opened before the queue loaded (or re-submitted while open) catches up
+const reworkSlot = p => p && p.serial ? `<div class="rwfixslot" data-s="${esc(p.serial)}" data-ph="${esc(p.phase || '')}">${reworkBoxHTML(p.serial, p.phase)}</div>` : '';
+function fillReworkSlots() {
+  document.querySelectorAll('.rwfixslot').forEach(el => { el.innerHTML = reworkBoxHTML(el.dataset.s, el.dataset.ph); });
+}
 async function loadQcQueue() {
   QCQ.at = Date.now();
   try {
@@ -5453,7 +5481,17 @@ async function loadQcQueue() {
     if (Array.isArray(all)) {
       const last = new Map();
       all.forEach(x => last.set(String(x.serial || '') + '|' + String(x.phase || ''), x));
-      QCQ.rework = new Set([...last.values()].filter(x => x.status === 'rework').map(x => String(x.serial || '') + '|' + String(x.phase || '')));
+      const open = [...last.values()].filter(x => x.status === 'rework');
+      QCQ.rework = new Set(open.map(x => String(x.serial || '') + '|' + String(x.phase || '')));
+      // what failed on each, for the "needs rework" box
+      if (!open.length) QCQ.fix = new Map();
+      else {
+        const rf = await fetch(`https://ismacawxfvvllfinibbf.supabase.co/rest/v1/qc_requests?id=in.(${open.map(x => +x.id).join(',')})&select=id,serial,phase,verdicts,manager,updated`,
+          {headers: {apikey: K, Authorization: 'Bearer ' + K}});
+        const fx = await rf.json();
+        if (Array.isArray(fx)) QCQ.fix = new Map(fx.map(x => [String(x.serial || '') + '|' + String(x.phase || ''), x]));
+      }
+      fillReworkSlots();
     }
   } catch (e) { QCQ.rows = QCQ.rows || []; }
   QCQ.pending = new Set(QCQ.rows.filter(x => x.status === 'pending').map(x => String(x.serial || '')));
@@ -6197,7 +6235,7 @@ function qcStepBtnHTML(p, phase, st) {
   if (st && st.request && st.request.status !== 'rework') return `<div class="clqcbox ok">✓ Mini-QC already requested — the inspector has the link.</div>`;
   // after a 🔁 rework verdict the tech fixes it and asks again from the same step
   const again = st && st.request && st.request.status === 'rework';
-  return `<div class="clqcbox">${again ? '<div style="font-size:12px;color:#9a5b13;font-weight:700;margin-bottom:5px">🔁 The last mini-QC came back as rework — once it’s fixed, request it again:</div>' : ''}${QC_NOTE_BOX('clqcnote')}<button class="csvbtn clqcgo" style="background:#3a6ea5">📨 Request Mini-QC ${again ? 'again' : 'now'}${nxt ? ` <small style="font-weight:600;opacity:.85">(${esc(phase)} → ${esc(nxt)})</small>` : ''}</button>
+  return `<div class="clqcbox">${again ? (reworkBoxHTML(p.serial, phase) || '<div style="font-size:12px;color:#9a5b13;font-weight:700;margin-bottom:5px">🔁 The last mini-QC came back as rework. Once it’s ready, re-submit the mini-QC:</div>') : ''}${QC_NOTE_BOX('clqcnote')}<button class="csvbtn clqcgo" style="background:#3a6ea5">📨 ${again ? 'Re-submit Mini-QC' : 'Request Mini-QC now'}${nxt ? ` <small style="font-weight:600;opacity:.85">(${esc(phase)} → ${esc(nxt)})</small>` : ''}</button>
     <span class="clqcmsg phmsg" style="display:block;margin-top:4px;font-size:12px"></span></div>`;
 }
 function wireQcStepBtn(root, p, phase, st, onDone) {
@@ -8003,6 +8041,7 @@ function popHTML(p) {
       </div>`;
     })() : ''}
     </div>
+    ${reworkSlot(p)}
     <div class="row">Owner <b>${esc(ownerLine)}</b></div>
     <div class="row">Status <b>${esc(p.status || '—')}</b></div>
     ${p.serial && tbAdmin() && effectivePhase(p) === 'For Sale' ? `<div class="row trkrow">💼 Leads
@@ -8066,7 +8105,7 @@ function popHTML(p) {
             <option value="" disabled>— shop phases —</option>
             ${opts.map(ph => `<option value="${esc(ph)}">${esc(ph)}</option>`).join('')}
           </select></div>
-        ${reworkOpen(p) ? `<div class="clkrwnote" style="font-size:12px;color:#9a5b13;margin:2px 0 4px">🔁 ${esc(p.phase)} came back from mini-QC with fixes — clock the fix as Rework, then re-request the mini-QC.</div>` : ''}
+        ${reworkOpen(p) ? `<div class="clkrwnote" style="font-size:12px;color:#9a5b13;margin:2px 0 4px">🔁 ${esc(p.phase)} came back from mini-QC: clock the fix as Rework. Once it’s ready, re-submit the mini-QC.</div>` : ''}
         <input class="clkother" placeholder="what are you doing on this piano?" maxlength="60" hidden>
         <label class="row clktrainrow" style="gap:8px;cursor:pointer;align-items:center">
           <input type="checkbox" class="clktrain" style="width:17px;height:17px">
@@ -21565,6 +21604,7 @@ function dockSwitchSetup(dock, menu) {
     pick.hidden = false;
     pick.innerHTML = `<div class="dpk-top"><b>🎹 ${esc(String(p.summary || '').slice(0, 34))} · #${esc(p.serial)}</b>
         <button class="dpk-back">‹ ${tr('back', 'atrás')}</button></div>
+      ${reworkSlot(p)}
       <select class="dpk-phase">${dockPhaseOptions(p)}</select>
       <input class="dpk-other" placeholder="what are you doing on this piano?" maxlength="60" hidden>
       <label class="dpk-trainrow"><input type="checkbox" class="dpk-train">
