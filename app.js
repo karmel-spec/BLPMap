@@ -1924,10 +1924,11 @@ function tryDeepLink() {
   let ser = m ? decodeURIComponent(m[1]).trim().toLowerCase() : '';
   // the Google sign-in redirect strips the hash — remember a scanned piano
   // for 10 minutes so the card still opens after the round trip
-  if (ser) lsSet('blpDL', ser + '|' + Date.now());
+  let rw = /[#&]rework\b/.test(location.hash || '');   // the rework text's link: pop the fix list up too
+  if (ser) lsSet('blpDL', ser + '|' + Date.now() + (rw ? '|rw' : ''));
   else {
     const st = (lsGet('blpDL') || '').split('|');
-    if (st[0] && Date.now() - (+st[1] || 0) < 600000) ser = st[0];
+    if (st[0] && Date.now() - (+st[1] || 0) < 600000) { ser = st[0]; rw = st[2] === 'rw'; }
   }
   if (!ser || ser === deepLinkDone) return;
   const ps = (S.data && S.data.pianos) || [];
@@ -1939,11 +1940,13 @@ function tryDeepLink() {
   // the link has done its job — take #piano= out of the address bar so a refresh
   // doesn't open that piano again (Mark 11/13: the map kept opening on Schafer HIJG0085)
   try {
-    const h = (location.hash || '').replace(/[#&?]?piano=[^&]*/, '').replace(/^#&/, '#');
+    const h = (location.hash || '').replace(/[#&?]?piano=[^&]*/, '').replace(/[#&]rework\b/, '').replace(/^#?&/, '#');
     history.replaceState(null, '', location.pathname + location.search + (h && h !== '#' ? h : ''));
   } catch (e) { /* old browser — harmless */ }
   S.scanArrived = p.serial;   // spotlight the Work Clock on this card
   setTimeout(() => focusPiano(p), 250);
+  // fresh list first: an app left open may have loaded it before this inspection
+  if (rw) loadQcQueue().then(() => reworkPopup(p.serial, p.phase, pianoLabel(p), [['', tr('Got it', 'Entendido'), 'ccfmyes']]));
 }
 /* #report=<id> deep link — a shared report link opens straight to that report */
 // the data a report needs, fetched on open — shared by the in-app click and
@@ -5382,7 +5385,7 @@ const QC_PHASES = ['CAP', 'PRSB - Downbearing', 'PRSB - Notching and Pins', 'Act
   // DHRT back on the gate (Mark 11/30): off it since the training month ended
   // 10/3, so a DHRT could move on unchecked and its fixes landed on whoever
   // did QC & Assembly. A failed DHRT mini-QC sends the 🔁 Rework card to the
-  // DHRT tech who requested it, and their clock-in pre-selects Rework.
+  // DHRT tech who requested it, and clocking back into DHRT offers Rework.
   'DHRT'];
 // phases that NEVER need a mini-QC to advance — the training-month catch-all
 // below does not apply to them either:
@@ -5433,9 +5436,12 @@ const QCQ = {rows: null, at: 0, pending: new Set(), rework: new Set(), fix: new 
 // the piano's CURRENT phase has a failed mini-QC waiting to be fixed
 const reworkOpen = p => !!p && QCQ.rework.has(String(p.serial || '') + '|' + String(p.phase || ''));
 /* 🔁 What needs fixing (Mark 12/30: a tech had to open the task board to see
- * what failed). Shown at the top of the piano card, in the Switch box and on the
- * checklist's re-submit step, until the mini-QC is requested again. Notes the
- * inspector left on items that PASSED show too, under "Also check". */
+ * what failed). It POPS UP when someone clocks back into that phase (or into
+ * Rework), changes the piano's phase, or opens the link in the rework text, and
+ * it shows on the checklist's re-submit step. NOT on the card or in the Switch box:
+ * a tech starting other work on the piano doesn't need it (Mark 12/30, Marcelo on
+ * Crown 39657). Ends when the mini-QC is requested again. Notes the inspector
+ * left on items that PASSED show too, under "Also check". */
 function reworkBoxHTML(serial, phase) {
   const q = QCQ.fix.get(String(serial || '') + '|' + String(phase || ''));
   if (!q) return '';
@@ -5455,10 +5461,41 @@ function reworkBoxHTML(serial, phase) {
     ${gen ? `<div class="rwfix-s">💬 ${tr('Note', 'Nota')}</div><div class="rwfix-i"><div>${esc(gen)}</div></div>` : ''}
     <div class="rwfix-f">${tr('Once it’s ready, re-submit the mini-QC', 'Cuando esté listo, vuelve a enviar el mini-QC')}</div></div>`;
 }
-// a card opened before the queue loaded (or re-submitted while open) catches up
-const reworkSlot = p => p && p.serial ? `<div class="rwfixslot" data-s="${esc(p.serial)}" data-ph="${esc(p.phase || '')}">${reworkBoxHTML(p.serial, p.phase)}</div>` : '';
-function fillReworkSlots() {
-  document.querySelectorAll('.rwfixslot').forEach(el => { el.innerHTML = reworkBoxHTML(el.dataset.s, el.dataset.ph); });
+// the list as a pop-up. buttons = [[value, label, css class], …]; resolves the
+// tapped value, or '' when it is closed. Nothing to show → resolves null.
+async function reworkPopup(serial, phase, title, buttons) {
+  if (!QCQ.rows) await Promise.race([loadQcQueue(), new Promise(r => setTimeout(r, 4000))]);
+  const box = reworkBoxHTML(serial, phase);
+  if (!box) return null;
+  return new Promise(resolve => {
+    document.querySelectorAll('.ccfm').forEach(el => el.remove());
+    const ov = document.createElement('div');
+    ov.className = 'tagview ccfm rwpop';
+    ov.innerHTML = `<div class="tvbox ccfmbox"><h3>${title}</h3>
+      <div class="ccfmlines rwpop-l">${box}</div>
+      <div class="ccfmbtns rwpop-b">${buttons.map(([v, l, c]) => `<button class="${c}" data-v="${esc(v)}">${l}</button>`).join('')}</div></div>`;
+    document.body.appendChild(ov);
+    const done = v => { ov.remove(); resolve(v); };
+    ov.querySelectorAll('[data-v]').forEach(b => b.onclick = ev => { ev.stopPropagation(); done(b.dataset.v); });
+    ov.onclick = ev => { ev.stopPropagation(); if (ev.target === ov) done(''); };
+  });
+}
+/* Clocking back into a phase whose mini-QC failed: show the list and offer to
+ * clock it as 🔁 Rework, so the scorecard's Rework hours stay right (Mark 11/30).
+ * Any other work goes straight through. Resolves {ok, phase to clock}. */
+async function reworkGate(p, ph) {
+  const m = /^(Training: )?(.*?)( — w\/ .*)?$/.exec(String(ph || ''));
+  const base = m ? m[2] : String(ph || '');
+  const isRw = base === 'Rework', target = isRw ? String(p.phase || '') : base;
+  if (!isRw && !CHECKLIST_PHASES.includes(base)) return {ok: true, phase: ph};
+  const v = await reworkPopup(p.serial, target, tr('This piano needs rework', 'Este piano necesita corrección'),
+    (isRw ? [['go', '▶ ' + tr('Clock in as Rework', 'Marcar como Corrección'), 'ccfmyes']]
+      : [['rework', '▶ ' + tr('Clock in as Rework', 'Marcar como Corrección'), 'ccfmyes'],
+        ['go', tr('Not the fix, clock in as ', 'No es la corrección, marcar como ') + esc(base), 'ccfmno']])
+      .concat([['', tr('Cancel', 'Cancelar'), 'ccfmno']]));
+  if (v === null) return {ok: true, phase: ph};
+  if (!v) return {ok: false, phase: ph};
+  return {ok: true, phase: v === 'rework' ? (m[1] || '') + 'Rework' + (m[3] || '') : ph};
 }
 async function loadQcQueue() {
   QCQ.at = Date.now();
@@ -5472,7 +5509,7 @@ async function loadQcQueue() {
     QCQ.rows = Array.isArray(rows) ? rows : [];
     // 🔁 open reworks (Mark 11/30): a failed mini-QC whose phase hasn't been
     // re-requested since — the latest request for that serial + phase still
-    // says 'rework'. The clock-in pickers pre-select 🔁 Rework on it so the
+    // says 'rework'. Clocking back into that phase offers 🔁 Rework so the
     // fix is clocked as rework (the scorecard's Rework tile read 0.0 h while
     // fixes were clocked under the phase name).
     const ra = await fetch('https://ismacawxfvvllfinibbf.supabase.co/rest/v1/qc_requests?select=id,serial,phase,status&order=id.asc',
@@ -5491,7 +5528,6 @@ async function loadQcQueue() {
         const fx = await rf.json();
         if (Array.isArray(fx)) QCQ.fix = new Map(fx.map(x => [String(x.serial || '') + '|' + String(x.phase || ''), x]));
       }
-      fillReworkSlots();
     }
   } catch (e) { QCQ.rows = QCQ.rows || []; }
   QCQ.pending = new Set(QCQ.rows.filter(x => x.status === 'pending').map(x => String(x.serial || '')));
@@ -8041,7 +8077,6 @@ function popHTML(p) {
       </div>`;
     })() : ''}
     </div>
-    ${reworkSlot(p)}
     <div class="row">Owner <b>${esc(ownerLine)}</b></div>
     <div class="row">Status <b>${esc(p.status || '—')}</b></div>
     ${p.serial && tbAdmin() && effectivePhase(p) === 'For Sale' ? `<div class="row trkrow">💼 Leads
@@ -8099,13 +8134,12 @@ function popHTML(p) {
             <option value="Admin / Misc">📋 Admin / Misc</option>
             <option value="Moving">🚚 Moving</option>
             <option value="Buffing">🪞 Buffing</option>
-            <option value="Rework"${reworkOpen(p) ? ' selected' : ''}>🔁 Rework — fixing earlier work</option>
+            <option value="Rework">🔁 Rework — fixing earlier work</option>
             ${inShopwork(p) ? '' : '<option value="Showroom Tuning">🎵 Showroom Tuning</option>'}
             ${tuneKindOpts(p)}
             <option value="" disabled>— shop phases —</option>
             ${opts.map(ph => `<option value="${esc(ph)}">${esc(ph)}</option>`).join('')}
           </select></div>
-        ${reworkOpen(p) ? `<div class="clkrwnote" style="font-size:12px;color:#9a5b13;margin:2px 0 4px">🔁 ${esc(p.phase)} came back from mini-QC: clock the fix as Rework. Once it’s ready, re-submit the mini-QC.</div>` : ''}
         <input class="clkother" placeholder="what are you doing on this piano?" maxlength="60" hidden>
         <label class="row clktrainrow" style="gap:8px;cursor:pointer;align-items:center">
           <input type="checkbox" class="clktrain" style="width:17px;height:17px">
@@ -8995,7 +9029,6 @@ function wirePop(p) {
     if (sel) { sel.onchange = () => { refresh(); if (sel.value === '__other__' && oth) oth.focus(); }; sel.onclick = ev => ev.stopPropagation(); }
     if (trainBox) { trainBox.onchange = refresh; trainBox.onclick = ev => ev.stopPropagation(); }
     if (oth) { oth.oninput = refresh; oth.onclick = ev => ev.stopPropagation(); }
-    if (sel && sel.value) refresh();   // a pre-selected 🔁 Rework lights the button
     if (inBtn) inBtn.onclick = async ev => {
       ev.stopPropagation(); popPinned = true;
       if (preQueue(p) && !isAdminUser()) {
@@ -9006,7 +9039,7 @@ function wirePop(p) {
         alert('🆕 This is a TEMP entry — an admin needs to approve it before work is clocked on it. It shows in the admin morning brief.');
         return;
       }
-      const ph = chosen();
+      let ph = chosen();
       if (!ph) {
         alert(sel && sel.value === '__other__'
           ? 'Write in a word or two for what you\u2019re doing on this piano, then clock in.'
@@ -9014,6 +9047,9 @@ function wirePop(p) {
         (sel && sel.value === '__other__' ? oth : sel).focus();
         return;
       }
+      const rw = await reworkGate(p, ph);   // 🔁 back into a phase whose mini-QC failed
+      if (!rw.ok) return;
+      ph = rw.phase;
       // confirm exactly what's about to happen before the punch lands
       const cur = CLOCK.open;
       const isSwitch = cur && cur.serial && cur.serial !== p.serial;
@@ -9782,6 +9818,12 @@ async function setPhase(p, phase, pop, extra) {
   const sel = pop.querySelector('.phsel');
   const was = p.phase || '';
   if (phase === was && !(extra && extra.edit)) return;   // ✎ edit re-saves the same Waiting phase with a new note
+  // 🔁 changing the phase while its mini-QC still needs fixes (Mark 12/30)
+  if (extra == null && reworkOpen(p)) {
+    const v = await reworkPopup(p.serial, was, tr('Change the phase?', '¿Cambiar la fase?') + ` ${esc(was)} → ${esc(phase)}`,
+      [['go', tr('Continue', 'Continuar'), 'ccfmyes'], ['', tr('Cancel', 'Cancelar'), 'ccfmno']]);
+    if (v === '') { if (sel) sel.value = was; return; }
+  }
   if (phase.startsWith('Waiting') && extra == null) {
     openWaitNoteModal(p, phase, pop);   // ask for details + check-back first
     return;
@@ -21528,11 +21570,15 @@ async function daySugPunch(o, say, busy, source) {
     const p = o.p;
     if (preQueue(p) && !isAdminUser()) { say(tr('🚫 This piano is PRE-QUEUE — the deposit hasn’t been received, so no work can start yet. Ask a manager.', '🚫 Este piano está en PRE-COLA — no se ha recibido el depósito. Pregunta a un gerente.'), true); return false; }
     if ((p.tempEntry || '').trim() && !(isAdminUser() || isTimelogAdmin())) { say(tr('🆕 This is a TEMP entry — an admin needs to approve it before work is clocked on it.', '🆕 Esta es una entrada TEMPORAL — un administrador debe aprobarla primero.'), true); return false; }
-    const ack = await impNoteGate(p, o.phase);
+    const rw = await reworkGate(p, o.phase);   // 🔁 back into a phase whose mini-QC failed
+    if (!rw.ok) return false;
+    const ack = await impNoteGate(p, rw.phase);
     if (!ack.ok) return false;
     busy(true); say(clockingText('in'));
-    const j = await punch('clockin', p, o.phase, source, undefined, ack.note);
-    return !j || j.error ? fail(j) : true;
+    const j = await punch('clockin', p, rw.phase, source, undefined, ack.note);
+    if (!j || j.error) return fail(j);
+    o.phase = rw.phase;   // the after-clock-in steps go by what was really clocked
+    return true;
   }
   // booked field appointment → the Outside project clock, kind Field work;
   // Shop tidying → the same clock, kind Shop tidying; Management → the MGMT clock
@@ -21600,11 +21646,10 @@ function dockSwitchSetup(dock, menu) {
     // the work this person last clocked on this piano, if any (a training line is not carried over)
     const mine = (tl || []).filter(r => String(r.serial || '').toLowerCase() === String(p.serial).toLowerCase()
       && r.phase && !/^training/i.test(r.phase)).sort((a, b) => new Date(b.start) - new Date(a.start))[0];
-    const pre = reworkOpen(p) ? 'Rework' : want || (mine ? mine.phase : '');   // an open 🔁 rework wins (Mark 11/30)
+    const pre = want || (mine ? mine.phase : '');
     pick.hidden = false;
     pick.innerHTML = `<div class="dpk-top"><b>🎹 ${esc(String(p.summary || '').slice(0, 34))} · #${esc(p.serial)}</b>
         <button class="dpk-back">‹ ${tr('back', 'atrás')}</button></div>
-      ${reworkSlot(p)}
       <select class="dpk-phase">${dockPhaseOptions(p)}</select>
       <input class="dpk-other" placeholder="what are you doing on this piano?" maxlength="60" hidden>
       <label class="dpk-trainrow"><input type="checkbox" class="dpk-train">
