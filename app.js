@@ -14426,6 +14426,7 @@ function punchSpeedTable() {
   const dayOf = iso => denverDay(iso);
   const all = PSP.rows.filter(r => (!f.from || dayOf(r.at) >= f.from) && (!f.to || dayOf(r.at) <= f.to) && (!f.clock || r.clock === f.clock));
   // every team member, like the day clock's filter — not only people with timings yet
+  adjEnsureRoster();   // sets former employees apart in the name list
   const people = [...new Set([...unvoided(S.payRows || []).map(r => techName(r.tech)), ...PSP.rows.map(r => r.who)].filter(Boolean))].sort();
   const rows = all.filter(r => !f.who || r.who === f.who);
   // percentile with interpolation: the typical of 2.1 s and 48.3 s is 25.2 s, not 48.3 s
@@ -14469,7 +14470,7 @@ function punchSpeedTable() {
   const act = r => ({dayin: 'day in', dayout: 'day out', clockin: 'piano in', clockout: 'piano out'}[r.action] || r.action);
   const opt = (v, cur, label) => `<option value="${esc(String(v))}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label)}</option>`;
   return `<div class="actbar" style="flex-wrap:wrap;gap:8px">
-      <select class="pspf" data-f="who" aria-label="Team member">${opt('', f.who, 'All team members')}${people.map(p => opt(p, f.who, p)).join('')}</select>
+      <select class="pspf" data-f="who" aria-label="Team member">${whoOptions(people, f.who)}</select>
       <label class="rfd">from <input type="date" class="pspf" data-f="from" value="${esc(f.from)}"></label>
       <label class="rfd">to <input type="date" class="pspf" data-f="to" value="${esc(f.to)}"></label>
       <select class="pspf" data-f="clock" aria-label="Clock">${opt('', f.clock, 'Day + piano clock')}${opt('day', f.clock, 'Day clock only')}${opt('piano', f.clock, 'Piano clock only')}</select>
@@ -15175,6 +15176,29 @@ function adjKnownNames() {
   });
   return Object.values(best).sort((a, b) => a.localeCompare(b));
 }
+/* People who left (Mark 12/30: Lisa was still in the clock report's name list).
+ * The team roster decides: on the Former BLP tab and not on Current Team (a
+ * rehire is on both). Their punches stay; only the name lists change. */
+function isFormerBLP(name) {
+  let roster = (typeof TEAM !== 'undefined' && TEAM.roster) || null;
+  if (!roster) { try { roster = (JSON.parse(lsGet('blpTeam1') || 'null') || {}).roster || null; } catch (e) {} }
+  const k = adjNameKey(name);
+  if (!roster || !k) return false;
+  const on = tab => (roster[tab] || []).slice(1).some(r => {
+    const n = adjNameKey(String(r[0] || '') + String(r[1] || ''));
+    return n && adjNameKey(ROSTER_NAME_ALIAS[n] || n) === k;
+  });
+  return on('Former BLP') && !on('Current Team');
+}
+// name-picker options: the team first, people who left in their own group at the
+// bottom, so their past hours can still be looked up
+function whoOptions(names, cur) {
+  const o = w => `<option${cur === w ? ' selected' : ''}>${esc(w)}</option>`;
+  const gone = names.filter(isFormerBLP);
+  return '<option value="">All team members</option>' + names.filter(w => !gone.includes(w)).map(o).join('')
+    + (gone.length ? `<optgroup label="Former employees">${gone.map(o).join('')}</optgroup>` : '');
+}
+const adjNameSuggest = () => adjKnownNames().filter(w => !isFormerBLP(w)).map(w => `<option value="${esc(w)}">`).join('');
 // roster nicknames for people who clock in under another name (Melissa 11/24,
 // 112326terry21: "Ezzy Lopp" on the roster and "Ezaray Lopp" on her punches both
 // showed in the missed-punch list). Key = the roster name squashed (adjNameKey).
@@ -15195,7 +15219,10 @@ function adjEnsureRoster() {
       lsSet('blpTeam1', JSON.stringify({...c, roster: ros.tabs, at: c.at || Date.now()}));
     } catch (e) {}
     const dl = document.getElementById('adjtechs');
-    if (dl) dl.innerHTML = adjKnownNames().map(w => `<option value="${esc(w)}">`).join('');
+    if (dl) dl.innerHTML = adjNameSuggest();
+    document.querySelectorAll('.adjtopbar select[data-f="who"], .pspf[data-f="who"]').forEach(s => {
+      s.innerHTML = whoOptions([...s.options].map(x => x.value).filter(Boolean).sort((a, b) => a.localeCompare(b)), s.value);
+    });
   }).catch(() => {});
 }
 function adjCanonName(typed) {
@@ -15685,8 +15712,7 @@ function clockAdjustTable() {
   const topWhos = [...new Set(adjWhos.concat(fixWhos).filter(t => t && !/^claude\b/i.test(t)))].sort((a, b) => a.localeCompare(b));
   const adjTopBar = `<div class="rfbar adjtopbar">
       <b class="atb-lbl">🔎 Show</b>
-      <select class="rptf" data-scope="adj" data-f="who"><option value="">All team members</option>
-        ${topWhos.map(w => `<option ${af.who === w ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>
+      <select class="rptf" data-scope="adj" data-f="who">${whoOptions(topWhos, af.who)}</select>
       <label class="rfd">from <input type="date" class="rptf" data-scope="adj" data-f="from" value="${esc(af.from || '')}"></label>
       <label class="rfd">to <input type="date" class="rptf" data-scope="adj" data-f="to" value="${esc(af.to || '')}"></label>
       ${adjFiltered ? '<button class="adjfclear" type="button">clear filters</button>' : ''}
@@ -15867,8 +15893,8 @@ function clockAdjustTable() {
         <span class="rfd">out <input type="datetime-local" class="a-end"></span>
         <button class="csvbtn adjaddbtn">Add</button><span class="adjmsg phmsg"></span></div>`;
   }
-  if (payAdd || tlAdd) adjEnsureRoster();
-  const techList = (payAdd || tlAdd) ? `<datalist id="adjtechs">${adjKnownNames().map(w => `<option value="${esc(w)}">`).join('')}</datalist>` : '';
+  adjEnsureRoster();   // the name lists need it to set former employees apart
+  const techList = (payAdd || tlAdd) ? `<datalist id="adjtechs">${adjNameSuggest()}</datalist>` : '';
   // 📊 the payroll report's totals, groupings, category / piano hours and CSV
   // exports live here too now (Mark 10/20, merge step 2) — same person and
   // date filters as the punch tables above
