@@ -15367,6 +15367,19 @@ function cfxTimes(note) {
   };
   const T = '(\\d{1,2}):(\\d{2})\\s*(am|pm)?|(\\d{1,2})\\s*(am|pm)';
   const out = {in: null, out: null};
+  // the request form writes the picked times first ("12/7: clock in 4:42 PM, clock
+  // out 6:05 PM. …"): those ARE the request. Times in the comment after them are
+  // left alone (McKinly 12/7: "The 3:05-4:14 time is correct and needs to stay"
+  // was read as the new times, so the right session was re-saved unchanged and
+  // the request closed; Mark 12/31)
+  const ft = '(\\d{1,2}):(\\d{2}) (am|pm)';
+  const form = new RegExp('^\\s*(?:\\d{1,2}/\\d{1,2}: )?(?:clock in ' + ft + '(?:, clock out ' + ft + ')?|clock out ' + ft + ')\\.').exec(s);
+  if (form) {
+    if (form[1]) out.in = norm(form[1], form[2], form[3]);
+    if (form[4]) out.out = norm(form[4], form[5], form[6]);
+    if (form[7]) out.out = norm(form[7], form[8], form[9]);
+    return out;
+  }
   // explicit range first: "8:05am-3:55pm", "from 8:04am … to 4:03pm", "de 8 am a 4 pm"
   const rg = new RegExp('(?:' + T + ')\\s*(?:-|–|—|to|a|hasta|until|till)\\s*(?:' + T + ')').exec(s);
   if (rg) {
