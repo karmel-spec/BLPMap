@@ -2482,9 +2482,9 @@ async function keytopMorning(testName) {
         <span class="x mvchkx">✕</span></div>
       <div class="mvchklist">${open.map((o, i) => `<div class="mvchkrow tnrow"><span>
           <b>${esc(daySugName(o.p))}</b><small>SER ${esc(o.p.serial)} · Keytops: <b>${esc(o.p.keytopStatus || tr('not set', 'sin marcar'))}</b></small>
-          <button class="csvbtn tngo" data-i="${i}">${tr('Open the card', 'Abrir la tarjeta')} →</button></span></div>`).join('')}</div>
-      <div class="mvchkhint">${tr('On the card, set <b>Keytops → Done</b>. It asks for the keytop photo, then saves.',
-        'En la tarjeta, pon <b>Keytops → Done</b>. Te pide la foto de las teclas y luego guarda.')}</div>
+          <button class="csvbtn tngo" data-i="${i}">📷 ${tr('Photo, then mark Done', 'Foto y marcar Done')} →</button></span></div>`).join('')}</div>
+      <div class="mvchkhint">${tr('Tap a piano: it asks for the keytop photo, then marks the keytops <b>Done</b>.',
+        'Toca un piano: te pide la foto de las teclas y luego las marca <b>Done</b>.')}</div>
       <button class="ccfmyes mvchkgo">${tr('Got it', 'Entendido')}</button></div>`;
     document.body.appendChild(ov);
     const close = () => ov.remove();
@@ -2493,8 +2493,7 @@ async function keytopMorning(testName) {
     ov.querySelectorAll('.tngo').forEach(b => b.onclick = () => {
       const p = open[+b.dataset.i].p;
       close();
-      if (S.view !== 'map') switchView('map');
-      renderMap(); focusPiano(p);
+      keytopDoneAsk(p);   // straight to the photo step, no trip to the card (Mark 12/31)
     });
   } catch (e) {}
 }
@@ -5820,8 +5819,8 @@ function placeClPill() {
       ag.style.bottom = Math.round(window.innerHeight - zr2.top + 10) + 'px';
     }
   }
-  const pill = document.getElementById('clPill');
-  if (!pill || pill.hidden) return;
+  const pill = [document.getElementById('clPill'), document.getElementById('ktPill')].find(x => x && !x.hidden);
+  if (!pill) return;
   let gap = 74;
   if (dockOn) {
     const r = d.getBoundingClientRect();
@@ -5831,6 +5830,51 @@ function placeClPill() {
   document.documentElement.style.setProperty('--clpad', (gap + 46) + 'px');   // the card scrolls clear of it
 }
 addEventListener('resize', () => placeClPill());
+/* 🎹 Keytops finished in one tap (Mark 12/31: Marcelo had to open the card, then
+ * Shop Progress, then the Keytops drop-down, then Done). While a keytop tech is
+ * clocked into key work on a piano whose keytops are not Done yet, a green pill
+ * sits above the clock dock. Tap it: the same finished-keytops photo step as the
+ * card, then the same save. Key work is never a checklist phase, so this pill and
+ * the checklist pill do not show together. */
+const keyWorkPhase = ph => /\bkeys?\b|key\s*top/i.test(String(ph || '')) && !/^misc/i.test(String(ph || ''));
+function keytopDoneAsk(p) {
+  keytopPhotoGate(p, {
+    title: '📸 ' + tr('Keytops — finish with a photo', 'Teclas — termina con una foto'),
+    sub: tr(`Add a photo of the finished keytops on <b>${pianoLabel(p)}</b>. Once it is filed, the keytops are marked <b>Done</b>.`,
+      `Agrega una foto de las teclas terminadas de <b>${pianoLabel(p)}</b>. Al guardarse, las teclas quedan marcadas <b>Done</b>.`),
+    stage: 'Keytops done',
+    goLabel: tr('Mark keytops Done ✓', 'Marcar teclas Done ✓'),
+    cancelLabel: tr('Cancel', 'Cancelar'),
+    onGo: async () => {
+      try { await setKeytopStatusBridge(p, 'Done'); } catch (e) { return {error: e.message}; }
+      cfxToast('✓ ' + tr('Keytops marked Done', 'Teclas marcadas Done') + ' · #' + p.serial);
+      const sel = document.querySelector('#pop .keystatsel');   // the card, if it is open on this piano
+      if (sel && S.popRow === p.row) sel.value = 'Done';
+      updateKtPill();
+      return {ok: true};
+    },
+  });
+}
+function updateKtPill() {
+  let pill = document.getElementById('ktPill');
+  const o = CLOCK.open;
+  const first = String(clockName() || '').trim().split(/\s+/)[0].toLowerCase();
+  const p = o && o.serial && KT_REMIND_TECHS.includes(first) && keyWorkPhase(o.phase)
+    ? ((S.data && S.data.pianos) || []).find(x => x.active && String(x.serial) === String(o.serial)) : null;
+  if (!p || keytopWorkDone(p)) { if (pill) { pill.hidden = true; placeClPill(); } return; }
+  if (!pill) {
+    pill = document.createElement('button');
+    pill.id = 'ktPill';
+    pill.style.cssText = 'position:fixed;bottom:74px;left:12px;z-index:70;background:#2e7d4f;color:#fff;'
+      + 'border:none;border-radius:999px;padding:9px 14px;font:700 12.5px Helvetica,Arial;'
+      + 'box-shadow:0 6px 18px rgba(0,0,0,.3);cursor:pointer';
+    document.body.appendChild(pill);
+  }
+  pill.hidden = false;
+  pill.textContent = '🎹 ' + tr('Keytops finished? Mark Done', '¿Teclas terminadas? Marcar Done');
+  pill.onclick = () => keytopDoneAsk(p);
+  placeClPill();
+}
 /* 🎬 per-step training media (Brigham 9/4): photos live in checklist col I
  * ('FILEID|Caption' ;;-joined), videos in col H ('ytid@sec|Title' or
  * 'drive:FILEID|Title'). Managers/owners attach them from the bench sheet. */
@@ -6611,6 +6655,7 @@ setTimeout(tryQcLink, 2500);
 
 function renderClockChip() {
   try { updateClPill(); } catch (e) {}
+  try { updateKtPill(); } catch (e) {}
   let chip = document.getElementById('clockchip');
   if (!chip) {
     const bar = document.querySelector('.bar');
