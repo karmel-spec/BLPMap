@@ -18192,7 +18192,55 @@ function wbRowsFor(p) {
   if (!WB.rows) return null;
   return WB.rows.filter(r => !r.arrived && (wbTiedPiano(r) || {}).row === p.row);
 }
+/* ✎ Change a request (Mark 12/31): same people as ✕ remove. The wording, the
+ * column and the piano it is for. The draft lives in WB.edit so a background
+ * refresh never loses what is being typed. */
+const wbNoteSerial = r => (/^for\b.*#(\S+)$/.exec(String(r.note || '').trim()) || [])[1] || '';
+function wbEditStart(r) {
+  const sn = wbNoteSerial(r);
+  WB.edit = {row: r.row, was: r.item, note0: r.note || '', sn0: sn, item: r.item, column: r.column, sn, note: sn ? '' : (r.note || ''), err: ''};
+}
+function wbEditHTML(r) {
+  const e = WB.edit;
+  return `<div class="wbitem wbediting" data-row="${r.row}"><div class="wbedit">
+    <textarea class="wbe-item" maxlength="200" rows="2">${esc(e.item)}</textarea>
+    <label>Column <select class="wbe-col">${WB_COLS.map(([c]) => `<option ${c.toLowerCase() === e.column.toLowerCase() ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label>For piano <input class="wbe-sn" maxlength="20" value="${esc(e.sn)}" placeholder="serial (optional)"></label>
+    ${e.note0 && !e.sn0 ? `<label>Note <input class="wbe-note" maxlength="160" value="${esc(e.note)}"></label>` : ''}
+    <div class="wbe-err">${esc(e.err)}</div>
+    <div class="wbe-btns"><button class="wbe-save">Save</button><button class="wbctl wbe-cancel">Cancel</button></div>
+  </div></div>`;
+}
+async function wbEditSave() {
+  const e = WB.edit; if (!e || WB.busy) return;
+  const show = t => { e.err = t; const el = document.querySelector('#wbBody .wbe-err'); if (el) el.textContent = t; };
+  const item = e.item.trim(), sn = e.sn.trim().split(/\s/)[0];
+  if (!item) { show('Type what is needed first.'); return; }
+  let note = e.sn0 ? '' : e.note.trim();
+  if (sn && sn === e.sn0) note = e.note0;
+  else if (sn) {
+    const tp = S.data.pianos.find(x => x.active && String(x.serial || '').toLowerCase() === sn.toLowerCase());
+    if (!tp) { show(`No active piano with serial ${sn} — pick it from the list as you type, or clear the box.`); return; }
+    note = (note ? note + ' · ' : '') + `for ${pianoName(tp)} #${tp.serial}`;
+  }
+  const rec = WB.rows.find(r => r.row === e.row);
+  if (rec && rec.item === item && rec.column === e.column && (rec.note || '') === note) {
+    WB.edit = null;
+    if (document.activeElement) document.activeElement.blur();   // the board does not redraw while a box has focus
+    renderWhiteboard(); return;
+  }
+  WB.busy = true; show('Saving…');
+  try {
+    await wbPost({action: 'edit', row: e.row, was: e.was, item, column: e.column, note});
+    if (rec) Object.assign(rec, {item, column: e.column, note});
+    if (WB.edit === e) WB.edit = null;
+    WB.err = null;
+  } catch (er) { show('✗ not saved — ' + (er.message || er)); }
+  WB.busy = false;
+  if (!WB.edit) { if (document.activeElement) document.activeElement.blur(); renderWhiteboard(); }
+}
 function wbItemHTML(r) {
+  if (WB.edit && WB.edit.row === r.row && r.row) return wbEditHTML(r);
   const tied = wbTiedPiano(r);
   const noteIsTie = tied && /^for\b.*#\S+$/.test(String(r.note || '').trim());
   return `<div class="wbitem ${r.arrived ? 'done' : ''}" data-row="${r.row}">
@@ -18201,7 +18249,7 @@ function wbItemHTML(r) {
       ${tied ? `<span class="wnote">${wbTieChip(r)}</span>` : ''}
       <span class="wmeta">${esc(r.by)}${r.added ? ' · ' + esc(r.added) : ''}</span></span>
     <span style="display:flex;gap:5px;flex-direction:column;align-items:flex-end">
-      ${r.row && wbCanRemove(r) ? `<button class="wbrm ${WB.armed === r.row ? 'armed' : ''}" data-row="${r.row}" title="remove this request">${WB.armed === r.row ? 'Remove?' : '✕'}</button>` : ''}
+      ${r.row && wbCanRemove(r) ? `<span style="display:flex;gap:5px"><button class="wbrm wbed" data-row="${r.row}" title="change this request">✎ Edit</button><button class="wbrm wbx${WB.armed === r.row ? 'armed' : ''}" data-row="${r.row}" title="remove this request">${WB.armed === r.row ? 'Remove?' : '✕'}</button></span>` : ''}
       <button class="tpillw ${r.ordered ? 'on' : ''}" data-row="${r.row}" data-act="ordered" data-on="${r.ordered ? '1' : ''}"
         title="${esc(r.orderedAt)}">Ordered${r.ordered ? ' ✓' : ''}</button>
       <button class="tpillw ${r.arrived ? 'on' : ''}" data-row="${r.row}" data-act="arrived" data-on="${r.arrived ? '1' : ''}"
@@ -18254,7 +18302,26 @@ function wbWire(v) {
       inp.value = ''; if (forInp) forInp.value = ''; rerender(); refetch();
     } catch (e) { const m = v.querySelector('.wbmsg'); if (m) { m.className = 'wbmsg err'; m.textContent = '✗ ' + (e.message || e); } b.disabled = false; }
   });
-  v.querySelectorAll('.wbrm').forEach(btn => btn.onclick = async ev => {
+  v.querySelectorAll('.wbed').forEach(btn => btn.onclick = ev => {
+    ev.stopPropagation();
+    const r = WB.rows.find(x => x.row === +btn.dataset.row); if (!r || WB.busy) return;
+    if (document.activeElement) document.activeElement.blur();
+    wbEditStart(r); rerender();
+    const t = document.querySelector('#wbBody .wbe-item'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  });
+  const ed = v.querySelector('.wbedit');
+  if (ed && WB.edit) {
+    const e = WB.edit, f = c => ed.querySelector(c);
+    f('.wbe-item').oninput = ev => { e.item = ev.target.value; };
+    f('.wbe-col').onchange = ev => { e.column = ev.target.value; };
+    const sn = f('.wbe-sn'); attachSerialSuggest(sn);
+    sn.addEventListener('input', () => { e.sn = sn.value; });
+    sn.addEventListener('change', () => { e.sn = sn.value; });
+    if (f('.wbe-note')) f('.wbe-note').oninput = ev => { e.note = ev.target.value; };
+    f('.wbe-save').onclick = () => { e.sn = sn.value; wbEditSave(); };   // read again: a picked suggestion fills the box by itself
+    f('.wbe-cancel').onclick = () => { if (WB.busy) return; WB.edit = null; if (document.activeElement) document.activeElement.blur(); rerender(); };
+  }
+  v.querySelectorAll('.wbx').forEach(btn => btn.onclick = async ev => {
     ev.stopPropagation();
     const row = +btn.dataset.row; if (!row || WB.busy) return;
     if (WB.armed !== row) { WB.armed = row; rerender(); setTimeout(() => { if (WB.armed === row) { WB.armed = 0; rerender(); } }, 4000); return; }
